@@ -102,21 +102,64 @@ interface AutoBreakSimState {
   impactFired: boolean;
 }
 
+type OpponentCuePhase = 'enter' | 'feather' | 'strike_roll' | 'pause';
+
 interface OpponentRunState {
   cmd: TableAnimCommand;
   plan: OpponentBreakRunPlan;
   shotIndex: number;
-  shotElapsedMs: number;
+  phase: OpponentCuePhase;
+  phaseElapsedMs: number;
   cueStart: { x: number; y: number };
+  /** 白球撞击目标球的精确幽灵球接触点（保证出杆角度自然合理！） */
+  impactPoint: { x: number; y: number };
   targetStart: { x: number; y: number };
   cueEnd: { x: number; y: number };
   pocketWorld: { x: number; y: number };
   missBounceWorld?: { x: number; y: number };
   missFinalWorld?: { x: number; y: number };
+  shotAngle: number;
   impactFired: boolean;
   resolvedFired: boolean;
   breakTotal: number;
 }
+
+/** 计算白球击打目标球进目标袋口的真实幽灵球接触点 */
+function computeGhostImpact(
+  target: { x: number; y: number },
+  pocket: { x: number; y: number },
+): { x: number; y: number } {
+  const dx = pocket.x - target.x;
+  const dy = pocket.y - target.y;
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    x: target.x - (dx / len) * (BALL_RADIUS * 2),
+    y: target.y - (dy / len) * (BALL_RADIUS * 2),
+  };
+}
+
+/** 职业斯诺克运杆（Feathering）曲线：2 次优雅前后试杆 → 蓄力后拉微停 → 准备出杆 */
+function computeFeatherPullback(u: number): number {
+  if (u < 0.30) {
+    // 第一次试杆前推后拉
+    return 0.14 + Math.sin((u / 0.30) * Math.PI) * 0.36;
+  }
+  if (u < 0.62) {
+    // 第二次试杆节奏更稳
+    return 0.12 + Math.sin(((u - 0.30) / 0.32) * Math.PI) * 0.42;
+  }
+  if (u < 0.88) {
+    // 最后一杆蓄力长拉
+    const t = (u - 0.62) / 0.26;
+    return 0.12 + (1 - Math.pow(1 - t, 2)) * 0.64;
+  }
+  // 顶点极短蓄力停顿（职业选手出杆前的标志停顿）
+  return 0.76;
+}
+
+const OPP_ENTER_MS = 340;   // 收杆后再出杆的架杆滑入时长
+const OPP_FEATHER_MS = 960; // 完整运杆展示时长
+const OPP_PAUSE_MS = 650;   // 进球/停球后的清晰停顿时长
 
 const CAMERA_MODE_LABELS: Record<CameraMode3D, string> = {
   cue_3d: '3D 跟杆瞄准',
@@ -454,6 +497,8 @@ export function TableStage({
 
       setCameraMode('broadcast_3d');
       setOverlayBanner({ text: '对手开球', accent: '#E2B857' });
+      aimAngleRef.current = Math.atan2(impactWorld.y - cueStart.y, impactWorld.x - cueStart.x);
+      scene3dRef.current?.triggerStrikeImpulse();
       soundManager.playSfx('cue.strike.medium', 0.85);
       autoBreakSimRef.current = {
         animCmd: lastAnim,
@@ -492,6 +537,11 @@ export function TableStage({
       const cue = worldRef.current.getCueBall();
       const firstTarget = worldRef.current.balls.find((b) => b.id === firstShot.ballId);
       const pocket = getPocketById(firstShot.pocketId);
+      const cueStart = cue ? { x: cue.x, y: cue.y } : normToWorld(0.785, 0.775);
+      const targetStart = firstTarget ? { x: firstTarget.x, y: firstTarget.y } : normToWorld(0.85, 0.65);
+      const pocketWorld = { x: pocket.x, y: pocket.y };
+      const impactPoint = computeGhostImpact(targetStart, pocketWorld);
+      const shotAngle = Math.atan2(impactPoint.y - cueStart.y, impactPoint.x - cueStart.x);
 
       setCameraMode('broadcast_3d');
       setIsOpponentRunning(true);
@@ -500,22 +550,24 @@ export function TableStage({
         cmd: lastAnim,
         plan,
         shotIndex: 0,
-        shotElapsedMs: 0,
-        cueStart: cue ? { x: cue.x, y: cue.y } : normToWorld(0.78, 0.77),
-        targetStart: firstTarget ? { x: firstTarget.x, y: firstTarget.y } : normToWorld(0.85, 0.65),
+        phase: 'enter',
+        phaseElapsedMs: 0,
+        cueStart,
+        impactPoint,
+        targetStart,
         cueEnd: normToWorld(firstShot.cueEndNorm.x, firstShot.cueEndNorm.y),
-        pocketWorld: { x: pocket.x, y: pocket.y },
+        pocketWorld,
         missBounceWorld: firstShot.missBounceNorm
           ? normToWorld(firstShot.missBounceNorm.x, firstShot.missBounceNorm.y)
           : undefined,
         missFinalWorld: firstShot.missFinalNorm
           ? normToWorld(firstShot.missFinalNorm.x, firstShot.missFinalNorm.y)
           : undefined,
+        shotAngle,
         impactFired: false,
         resolvedFired: false,
         breakTotal: 0,
       };
-      soundManager.playSfx('cue.strike.medium', 0.68);
       return;
     }
 
@@ -940,113 +992,147 @@ export function TableStage({
         }
       }
 
-      // A1. 对手连续 7 组「红 → 彩」围球 + 第 8 红失误演播推进
+      // A1. 对手连续 7 组「红 → 彩」围球 + 第 8 红失误演播（架杆 → 运杆 → 出杆收杆 → 进球停顿 → 再出杆）
       if (opponentRunRef.current) {
         const run = opponentRunRef.current;
         const shot = run.plan.shots[run.shotIndex];
-        run.shotElapsedMs += dtMs;
-        const t = Math.min(1, run.shotElapsedMs / shot.durationMs);
+        run.phaseElapsedMs += dtMs;
         const cue = world.getCueBall();
         const target = world.balls.find((b) => b.id === shot.ballId);
 
-        if (t < 0.30) {
-          // 阶段 1：白球出杆撞向目标球
-          const p = t / 0.30;
-          if (cue) {
-            cue.x = run.cueStart.x + (run.targetStart.x - run.cueStart.x) * p;
-            cue.y = run.cueStart.y + (run.targetStart.y - run.cueStart.y) * p;
+        if (run.phase === 'enter') {
+          // 阶段 1：球杆从后方平稳架入，对准当前合理击球角度
+          if (run.phaseElapsedMs >= OPP_ENTER_MS) {
+            run.phase = 'feather';
+            run.phaseElapsedMs = 0;
           }
-        } else {
-          if (!run.impactFired) {
-            run.impactFired = true;
-            soundManager.playSfx('ball.hit.medium', 0.72);
-            scene3dRef.current?.spawnSparks(run.targetStart.x, run.targetStart.y, '#E2B857', 8);
+        } else if (run.phase === 'feather') {
+          // 阶段 2：展现 2 次真实斯诺克运杆推拉与蓄力微停
+          if (run.phaseElapsedMs >= OPP_FEATHER_MS) {
+            run.phase = 'strike_roll';
+            run.phaseElapsedMs = 0;
+            scene3dRef.current?.triggerStrikeImpulse();
+            soundManager.playSfx('cue.strike.medium', 0.72);
+            if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 5);
           }
+        } else if (run.phase === 'strike_roll') {
+          // 阶段 3：出杆击球、球杆顺势收杆退回、球体平稳减速滚入袋口与走位
+          const t = Math.min(1, run.phaseElapsedMs / shot.rollMs);
+          const approachFrac = 0.28;
 
-          const p = (t - 0.30) / 0.70;
-          const easeOut = 1 - Math.pow(1 - p, 2.2);
+          if (t < approachFrac) {
+            const p = t / approachFrac;
+            if (cue) {
+              cue.x = run.cueStart.x + (run.impactPoint.x - run.cueStart.x) * p;
+              cue.y = run.cueStart.y + (run.impactPoint.y - run.cueStart.y) * p;
+            }
+          } else {
+            if (!run.impactFired) {
+              run.impactFired = true;
+              soundManager.playSfx('ball.hit.medium', 0.74);
+              scene3dRef.current?.spawnSparks(run.targetStart.x, run.targetStart.y, '#E2B857', 8);
+            }
 
-          // 白球丝滑走位到下一杆击球点
-          if (cue) {
-            cue.x = run.targetStart.x + (run.cueEnd.x - run.targetStart.x) * easeOut;
-            cue.y = run.targetStart.y + (run.cueEnd.y - run.targetStart.y) * easeOut;
-          }
+            const p = (t - approachFrac) / (1 - approachFrac);
+            const easeOut = 1 - Math.pow(1 - p, 2.3);
 
-          if (target) {
-            if (shot.willPot) {
-              target.x = run.targetStart.x + (run.pocketWorld.x - run.targetStart.x) * Math.min(1, p * 1.15);
-              target.y = run.targetStart.y + (run.pocketWorld.y - run.targetStart.y) * Math.min(1, p * 1.15);
-              if (p >= 0.85 && !run.resolvedFired) {
-                run.resolvedFired = true;
-                target.potted = true;
-                soundManager.playSfx('pocket.corner.medium', 0.82);
-                scene3dRef.current?.spawnSparks(run.pocketWorld.x, run.pocketWorld.y, '#E2B857', 12);
-                const pts = BALL_POINTS[shot.ballColor];
-                run.breakTotal += pts;
-                onOpponentScoreTick?.(pts, shot.ballColor, run.breakTotal);
-                showCornerNotice(
-                  `对手进${BALL_PALETTE[shot.ballColor].label} +${pts}（单杆 ${run.breakTotal}）`,
-                );
-              }
-            } else {
-              // 第 8 颗红球失误：先撞袋角/顶库再弹回留给玩家上手机会！
-              const bounce = run.missBounceWorld ?? run.pocketWorld;
-              const fin = run.missFinalWorld ?? run.targetStart;
-              if (p < 0.45) {
-                const bp = p / 0.45;
-                target.x = run.targetStart.x + (bounce.x - run.targetStart.x) * bp;
-                target.y = run.targetStart.y + (bounce.y - run.targetStart.y) * bp;
-              } else {
-                if (!run.resolvedFired) {
+            // 白球沿自然走位减速滑停
+            if (cue) {
+              cue.x = run.impactPoint.x + (run.cueEnd.x - run.impactPoint.x) * easeOut;
+              cue.y = run.impactPoint.y + (run.cueEnd.y - run.impactPoint.y) * easeOut;
+            }
+
+            if (target) {
+              if (shot.willPot) {
+                const potProgress = Math.min(1, p * 1.18);
+                const potEase = 1 - Math.pow(1 - potProgress, 1.55);
+                target.x = run.targetStart.x + (run.pocketWorld.x - run.targetStart.x) * potEase;
+                target.y = run.targetStart.y + (run.pocketWorld.y - run.targetStart.y) * potEase;
+                if (potProgress >= 0.94 && !run.resolvedFired) {
                   run.resolvedFired = true;
-                  soundManager.playSfx('rail.hit.medium', 0.78);
-                  scene3dRef.current?.spawnSparks(bounce.x, bounce.y, '#38BDF8', 8);
+                  target.potted = true;
+                  soundManager.playSfx('pocket.corner.medium', 0.82);
+                  scene3dRef.current?.spawnSparks(run.pocketWorld.x, run.pocketWorld.y, '#E2B857', 12);
+                  const pts = BALL_POINTS[shot.ballColor];
+                  run.breakTotal += pts;
+                  onOpponentScoreTick?.(pts, shot.ballColor, run.breakTotal);
+                  showCornerNotice(
+                    `对手进${BALL_PALETTE[shot.ballColor].label} +${pts}（单杆 ${run.breakTotal}）`,
+                  );
                 }
-                const bp = (p - 0.45) / 0.55;
-                const bEase = 1 - Math.pow(1 - bp, 2.2);
-                target.x = bounce.x + (fin.x - bounce.x) * bEase;
-                target.y = bounce.y + (fin.y - bounce.y) * bEase;
+              } else {
+                // 第 8 颗红球失误：撞袋角弹回留出机会球
+                const bounce = run.missBounceWorld ?? run.pocketWorld;
+                const fin = run.missFinalWorld ?? run.targetStart;
+                if (p < 0.42) {
+                  const bp = p / 0.42;
+                  target.x = run.targetStart.x + (bounce.x - run.targetStart.x) * bp;
+                  target.y = run.targetStart.y + (bounce.y - run.targetStart.y) * bp;
+                } else {
+                  if (!run.resolvedFired) {
+                    run.resolvedFired = true;
+                    soundManager.playSfx('rail.hit.medium', 0.78);
+                    scene3dRef.current?.spawnSparks(bounce.x, bounce.y, '#38BDF8', 8);
+                  }
+                  const bp = (p - 0.42) / 0.58;
+                  const bEase = 1 - Math.pow(1 - bp, 2.3);
+                  target.x = bounce.x + (fin.x - bounce.x) * bEase;
+                  target.y = bounce.y + (fin.y - bounce.y) * bEase;
+                }
               }
             }
           }
-        }
 
-        if (t >= 1) {
-          // 彩球打进后严格按斯诺克规则复位回官方标准点位
-          if (shot.willPot && shot.ballColor !== 'red') {
-            world.respotPottedColors();
+          if (t >= 1) {
+            // 球体全部停稳 → 彩球复位 → 进入进球后停顿阶段（球杆完全收起）
+            if (shot.willPot && shot.ballColor !== 'red') {
+              world.respotPottedColors();
+            }
+            run.phase = 'pause';
+            run.phaseElapsedMs = 0;
           }
+        } else if (run.phase === 'pause') {
+          // 阶段 4：进球后清晰停顿（球杆已完全收杆，让玩家看清台面与比分），再开始下一杆架杆
+          if (run.phaseElapsedMs >= OPP_PAUSE_MS) {
+            if (run.shotIndex + 1 < run.plan.shots.length) {
+              run.shotIndex += 1;
+              const nextShot = run.plan.shots[run.shotIndex];
+              const nextTarget = world.balls.find((b) => b.id === nextShot.ballId);
+              const nextPocket = getPocketById(nextShot.pocketId);
+              const currCue = world.getCueBall();
+              const nextCueStart = currCue ? { x: currCue.x, y: currCue.y } : run.cueEnd;
+              const nextTargetStart = nextTarget
+                ? { x: nextTarget.x, y: nextTarget.y }
+                : normToWorld(0.75, 0.5);
+              const nextPocketWorld = { x: nextPocket.x, y: nextPocket.y };
+              const nextImpact = computeGhostImpact(nextTargetStart, nextPocketWorld);
 
-          if (run.shotIndex + 1 < run.plan.shots.length) {
-            // 进入下一杆（红 → 彩 → 红 → …）
-            run.shotIndex += 1;
-            const nextShot = run.plan.shots[run.shotIndex];
-            const nextTarget = world.balls.find((b) => b.id === nextShot.ballId);
-            const nextPocket = getPocketById(nextShot.pocketId);
-            const currCue = world.getCueBall();
-            run.shotElapsedMs = 0;
-            run.cueStart = currCue ? { x: currCue.x, y: currCue.y } : run.cueEnd;
-            run.targetStart = nextTarget ? { x: nextTarget.x, y: nextTarget.y } : normToWorld(0.75, 0.5);
-            run.cueEnd = normToWorld(nextShot.cueEndNorm.x, nextShot.cueEndNorm.y);
-            run.pocketWorld = { x: nextPocket.x, y: nextPocket.y };
-            run.missBounceWorld = nextShot.missBounceNorm
-              ? normToWorld(nextShot.missBounceNorm.x, nextShot.missBounceNorm.y)
-              : undefined;
-            run.missFinalWorld = nextShot.missFinalNorm
-              ? normToWorld(nextShot.missFinalNorm.x, nextShot.missFinalNorm.y)
-              : undefined;
-            run.impactFired = false;
-            run.resolvedFired = false;
-            soundManager.playSfx('cue.strike.medium', 0.6);
-          } else {
-            // 第 8 颗红球失误完毕，球权交回玩家！
-            const doneId = run.cmd.id;
-            opponentRunRef.current = null;
-            setIsOpponentRunning(false);
-            setOverlayBanner(null);
-            showCornerNotice('正常击球，球权转换');
-            refreshBankCheck();
-            onAnimComplete(doneId);
+              run.phase = 'enter';
+              run.phaseElapsedMs = 0;
+              run.cueStart = nextCueStart;
+              run.targetStart = nextTargetStart;
+              run.impactPoint = nextImpact;
+              run.shotAngle = Math.atan2(nextImpact.y - nextCueStart.y, nextImpact.x - nextCueStart.x);
+              run.cueEnd = normToWorld(nextShot.cueEndNorm.x, nextShot.cueEndNorm.y);
+              run.pocketWorld = nextPocketWorld;
+              run.missBounceWorld = nextShot.missBounceNorm
+                ? normToWorld(nextShot.missBounceNorm.x, nextShot.missBounceNorm.y)
+                : undefined;
+              run.missFinalWorld = nextShot.missFinalNorm
+                ? normToWorld(nextShot.missFinalNorm.x, nextShot.missFinalNorm.y)
+                : undefined;
+              run.impactFired = false;
+              run.resolvedFired = false;
+            } else {
+              // 第 8 颗红球失误停顿结束，球权正式交回玩家！
+              const doneId = run.cmd.id;
+              opponentRunRef.current = null;
+              setIsOpponentRunning(false);
+              setOverlayBanner(null);
+              showCornerNotice('正常击球，球权转换');
+              refreshBankCheck();
+              onAnimComplete(doneId);
+            }
           }
         }
       }
@@ -1296,7 +1382,7 @@ export function TableStage({
       shakeRef.current *= 0.85;
       const req = activeRequestRef.current;
       const preset = req?.presetId ? FIXED_SHOT_PRESETS[req.presetId] : undefined;
-      const showCueAndAim = Boolean(
+      const playerShowCue = Boolean(
         isPhysicsInteractive &&
           !shotLocked &&
           !world.isSimulating &&
@@ -1307,17 +1393,59 @@ export function TableStage({
           !activeScriptRef.current,
       );
 
+      // 计算对手围球演播时的真实 3D 球杆显示状态（再架杆入场 → 2次运杆 → 送杆击球并收杆 → 进球停顿隐藏）
+      let renderShowCue = playerShowCue;
+      let renderAimAngle = aimAngleRef.current;
+      let renderPullback = isBreakMode
+        ? 0.25
+        : (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100;
+      let renderCueRetract = 0;
+      let renderCueAnchor: { x: number; y: number } | null = null;
+
+      if (opponentRunRef.current) {
+        const run = opponentRunRef.current;
+        renderAimAngle = run.shotAngle;
+        renderCueAnchor = run.cueStart;
+        if (run.phase === 'enter') {
+          // 再出杆前：球杆从后方平稳架入就位
+          const u = Math.min(1, run.phaseElapsedMs / OPP_ENTER_MS);
+          const ease = 1 - Math.pow(1 - u, 3);
+          renderShowCue = true;
+          renderPullback = 0.14;
+          renderCueRetract = (1 - ease) * 1.1;
+        } else if (run.phase === 'feather') {
+          // 运杆过程：2 次清晰前后试杆 + 顶点微停
+          const u = Math.min(1, run.phaseElapsedMs / OPP_FEATHER_MS);
+          renderShowCue = true;
+          renderPullback = computeFeatherPullback(u);
+          renderCueRetract = 0;
+        } else if (run.phase === 'strike_roll') {
+          // 出杆瞬间留杆送杆，随后 420ms 内顺势向后收杆退场
+          const retractMs = run.phaseElapsedMs - 140;
+          if (retractMs < 380) {
+            renderShowCue = true;
+            renderPullback = -0.05;
+            renderCueRetract = retractMs <= 0 ? 0 : Math.pow(retractMs / 380, 1.8) * 1.35;
+          } else {
+            renderShowCue = false;
+          }
+        } else {
+          // pause 阶段：进球后完全收杆停顿
+          renderShowCue = false;
+        }
+      }
+
       const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
       const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
 
       scene3dRef.current?.render(
         {
           balls: world.balls,
-          aimAngle: aimAngleRef.current,
-          showCueAndAim,
-          cuePullbackNorm: isBreakMode
-            ? 0.25
-            : (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100,
+          aimAngle: renderAimAngle,
+          showCueAndAim: renderShowCue,
+          cuePullbackNorm: renderPullback,
+          cueRetractOffset: renderCueRetract,
+          cueAnchorPx: renderCueAnchor,
           aimGuide: null,
           cameraMode: cameraModeRef.current,
           isSimulating:

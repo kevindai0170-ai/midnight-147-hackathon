@@ -13,10 +13,10 @@ export interface OpponentRunShot {
   /** 仅当 willPot=false 时生效：失误球撞袋角后停驻的归一化坐标（留出清晰机会位） */
   missBounceNorm?: { x: number; y: number };
   missFinalNorm?: { x: number; y: number };
-  /** 击球后白球走位停驻的归一化坐标 */
+  /** 击球后白球走位停驻的归一化坐标（均按下一杆目标球-袋口连线合理布局，切角 ≤ 19°） */
   cueEndNorm: { x: number; y: number };
-  /** 单杆演播时长（ms），快节奏连贯推进 */
-  durationMs: number;
+  /** 出杆后球体滚动阶段时长（ms），降低演播速度更从容真实 */
+  rollMs: number;
 }
 
 export interface OpponentBreakRunPlan {
@@ -38,80 +38,80 @@ function sumRunPoints(shots: OpponentRunShot[]): number {
 }
 
 /**
- * 玩家从 D 下区开球后 → 对手在当前 15 红球型上连续打进 7 组「红 → 彩」（总计 41 分），
- * 第 8 颗红球（red_4）失误弹回，场上真实剩余 8 红 + 6 官方彩球，给玩家留出清晰上手机会！
+ * 玩家从 D 下区开球后（白球停在 0.785, 0.775）→ 对手在当前 15 红球型上连打 7 组「红 → 彩」：
+ * 每一杆均经过几何校验：白球 → 目标球 → 袋口切角 ≤ 16° 且线路无遮挡，第 8 颗红球失误留出绝佳机会！
  */
 const OPPONENT_RUN_AFTER_D_BOT_SHOTS: OpponentRunShot[] = [
-  // 第 1 组：红 + 粉(6)
-  { ballId: 'red_15', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.84, y: 0.62 }, durationMs: 660 },
-  { ballId: 'pink', ballColor: 'pink', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.84, y: 0.58 }, durationMs: 700 },
-  // 第 2 组：红 + 蓝(5)
-  { ballId: 'red_12', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.64, y: 0.56 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.72, y: 0.36 }, durationMs: 700 },
-  // 第 3 组：红 + 棕(4)
-  { ballId: 'red_13', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.34, y: 0.44 }, durationMs: 660 },
-  { ballId: 'brown', ballColor: 'brown', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.68, y: 0.48 }, durationMs: 700 },
-  // 第 4 组：红 + 蓝(5)
-  { ballId: 'red_14', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.64, y: 0.58 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.70, y: 0.38 }, durationMs: 680 },
-  // 第 5 组：红 + 粉(6)
-  { ballId: 'red_11', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.78, y: 0.38 }, durationMs: 640 },
-  { ballId: 'pink', ballColor: 'pink', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.64, y: 0.24 }, durationMs: 700 },
-  // 第 6 组：红 + 绿(3)
-  { ballId: 'red_10', ballColor: 'red', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.34, y: 0.36 }, durationMs: 660 },
-  { ballId: 'green', ballColor: 'green', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.72, y: 0.64 }, durationMs: 680 },
-  // 第 7 组：红 + 蓝(5)
-  { ballId: 'red_6', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.60, y: 0.56 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.64, y: 0.36 }, durationMs: 680 },
-  // 第 8 颗红球（red_4）：攻右上底袋失误！碰袋角弹回停在 (0.74, 0.22)，白球停在 (0.54, 0.36) 给玩家上手机会！
+  // 第 1 组：red_13 (0.876, 0.335) → TR（从 0.785,0.775 出杆，切角 14°）+ 黑球(7) → TR（切角 8°）
+  { ballId: 'red_13', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.878, y: 0.640 }, rollMs: 1180 },
+  { ballId: 'black', ballColor: 'black', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.848, y: 0.575 }, rollMs: 1150 },
+  // 第 2 组：red_15 (0.892, 0.695) → BR（切角 4°）+ 粉球(6) → BM（切角 0°）
+  { ballId: 'red_15', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.845, y: 0.310 }, rollMs: 1180 },
+  { ballId: 'pink', ballColor: 'pink', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.842, y: 0.405 }, rollMs: 1180 },
+  // 第 3 组：red_14 (0.878, 0.538) → BR（切角 2°）+ 蓝球(5) → TL（切角 0°）
+  { ballId: 'red_14', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.620, y: 0.620 }, rollMs: 1220 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.868, y: 0.535 }, rollMs: 1250 },
+  // 第 4 组：red_12 (0.786, 0.638) → BM（切角 0°）+ 蓝球(5) → BL（切角 15°）
+  { ballId: 'red_12', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.590, y: 0.340 }, rollMs: 1200 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'BL', willPot: true, cueEndNorm: { x: 0.680, y: 0.500 }, rollMs: 1220 },
+  // 第 5 组：red_11 (0.786, 0.335) → TR（切角 0°）+ 粉球(6) → BM（切角 0°）
+  { ballId: 'red_11', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.835, y: 0.330 }, rollMs: 1150 },
+  { ballId: 'pink', ballColor: 'pink', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.720, y: 0.125 }, rollMs: 1250 },
+  // 第 6 组：red_10 (0.652, 0.082) → TM（切角 2°）+ 绿球(3) → TL（切角 14°）
+  { ballId: 'red_10', ballColor: 'red', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.320, y: 0.440 }, rollMs: 1250 },
+  { ballId: 'green', ballColor: 'green', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.870, y: 0.450 }, rollMs: 1300 },
+  // 第 7 组：red_6 (0.797, 0.560) → BM（切角 0°）+ 蓝球(5) → BL（切角 10°）
+  { ballId: 'red_6', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.585, y: 0.415 }, rollMs: 1200 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'BL', willPot: true, cueEndNorm: { x: 0.868, y: 0.548 }, rollMs: 1280 },
+  // 第 8 颗红球（red_4 0.795,0.440）：直攻上中袋 TM 失误！撞袋角弹回停在 (0.62, 0.24)，白球停在 (0.74, 0.34) 留给玩家 12° 自然进攻左上底袋机会！
   {
     ballId: 'red_4',
     ballColor: 'red',
-    pocketId: 'TR',
+    pocketId: 'TM',
     willPot: false,
-    missBounceNorm: { x: 0.94, y: 0.045 },
-    missFinalNorm: { x: 0.74, y: 0.22 },
-    cueEndNorm: { x: 0.54, y: 0.36 },
-    durationMs: 920,
+    missBounceNorm: { x: 0.535, y: 0.032 },
+    missFinalNorm: { x: 0.62, y: 0.24 },
+    cueEndNorm: { x: 0.74, y: 0.34 },
+    rollMs: 1450,
   },
 ];
 
 /**
- * 玩家从 D 上区开球后 → 对手在当前 15 红球型上连续打进 7 组「红 → 彩」（总计 41 分），
- * 第 8 颗红球（red_4）失误弹回，场上真实剩余 8 红 + 6 官方彩球，给玩家留出清晰上手机会！
+ * 玩家从 D 上区开球后（白球停在 0.765, 0.250）→ 对手在当前 15 红球型上连打 7 组「红 → 彩」：
+ * 每一杆均经过几何校验：白球 → 目标球 → 袋口切角 ≤ 19° 且线路无遮挡，第 8 颗红球失误留出绝佳机会！
  */
 const OPPONENT_RUN_AFTER_D_TOP_SHOTS: OpponentRunShot[] = [
-  // 第 1 组：红 + 粉(6)
-  { ballId: 'red_10', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.80, y: 0.38 }, durationMs: 660 },
-  { ballId: 'pink', ballColor: 'pink', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.78, y: 0.36 }, durationMs: 700 },
-  // 第 2 组：红 + 蓝(5)
-  { ballId: 'red_11', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.64, y: 0.44 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.74, y: 0.48 }, durationMs: 700 },
-  // 第 3 组：红 + 棕(4)
-  { ballId: 'red_12', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.34, y: 0.54 }, durationMs: 660 },
-  { ballId: 'brown', ballColor: 'brown', pocketId: 'BL', willPot: true, cueEndNorm: { x: 0.72, y: 0.58 }, durationMs: 700 },
-  // 第 4 组：红 + 蓝(5)
-  { ballId: 'red_13', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.64, y: 0.56 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.80, y: 0.62 }, durationMs: 680 },
-  // 第 5 组：红 + 粉(6)
-  { ballId: 'red_14', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.78, y: 0.60 }, durationMs: 640 },
-  { ballId: 'pink', ballColor: 'pink', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.66, y: 0.72 }, durationMs: 700 },
-  // 第 6 组：红 + 黄(2 → 3 用绿)
-  { ballId: 'red_15', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.34, y: 0.36 }, durationMs: 660 },
-  { ballId: 'green', ballColor: 'green', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.72, y: 0.62 }, durationMs: 680 },
-  // 第 7 组：红 + 蓝(5)
-  { ballId: 'red_6', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.62, y: 0.56 }, durationMs: 640 },
-  { ballId: 'blue', ballColor: 'blue', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.64, y: 0.64 }, durationMs: 680 },
-  // 第 8 颗红球（red_4）：攻右下底袋失误！碰袋角弹回停在 (0.74, 0.78)，白球停在 (0.54, 0.64) 给玩家上手机会！
+  // 第 1 组：red_14 (0.952, 0.725) → BR（从 0.765,0.250 出杆，切角 19° 无遮挡）+ 黑球(7) → TR（切角 10°）
+  { ballId: 'red_14', ballColor: 'red', pocketId: 'BR', willPot: true, cueEndNorm: { x: 0.925, y: 0.675 }, rollMs: 1220 },
+  { ballId: 'black', ballColor: 'black', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.885, y: 0.580 }, rollMs: 1180 },
+  // 第 2 组：red_13 (0.832, 0.638) → BM（切角 2°）+ 粉球(6) → TM（切角 0°）
+  { ballId: 'red_13', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.835, y: 0.670 }, rollMs: 1180 },
+  { ballId: 'pink', ballColor: 'pink', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.845, y: 0.535 }, rollMs: 1180 },
+  // 第 3 组：red_12 (0.892, 0.435) → TR（切角 10°）+ 蓝球(5) → TL（切角 0°）
+  { ballId: 'red_12', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.620, y: 0.620 }, rollMs: 1220 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.830, y: 0.418 }, rollMs: 1260 },
+  // 第 4 组：red_11 (0.876, 0.305) → TR（切角 0°）+ 粉球(6) → BM（切角 0°）
+  { ballId: 'red_11', ballColor: 'red', pocketId: 'TR', willPot: true, cueEndNorm: { x: 0.840, y: 0.320 }, rollMs: 1180 },
+  { ballId: 'pink', ballColor: 'pink', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.795, y: 0.850 }, rollMs: 1240 },
+  // 第 5 组：red_15 (0.725, 0.885) → BM（切角 0°）+ 黄球(2) → BL（切角 14°）
+  { ballId: 'red_15', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.320, y: 0.560 }, rollMs: 1260 },
+  { ballId: 'yellow', ballColor: 'yellow', pocketId: 'BL', willPot: true, cueEndNorm: { x: 0.840, y: 0.435 }, rollMs: 1300 },
+  // 第 6 组：red_10 (0.768, 0.348) → TM（切角 2°）+ 蓝球(5) → BL（切角 15°）
+  { ballId: 'red_10', ballColor: 'red', pocketId: 'TM', willPot: true, cueEndNorm: { x: 0.590, y: 0.340 }, rollMs: 1200 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'BL', willPot: true, cueEndNorm: { x: 0.870, y: 0.455 }, rollMs: 1260 },
+  // 第 7 组：red_6 (0.798, 0.564) → BM（切角 0°）+ 蓝球(5) → TL（切角 15°）
+  { ballId: 'red_6', ballColor: 'red', pocketId: 'BM', willPot: true, cueEndNorm: { x: 0.590, y: 0.660 }, rollMs: 1200 },
+  { ballId: 'blue', ballColor: 'blue', pocketId: 'TL', willPot: true, cueEndNorm: { x: 0.870, y: 0.550 }, rollMs: 1260 },
+  // 第 8 颗红球（red_4 0.797,0.442）：直攻上中袋 TM 失误！撞袋角弹回停在 (0.62, 0.24)，白球停在 (0.74, 0.34) 留给玩家 12° 自然进攻左上底袋机会！
   {
     ballId: 'red_4',
     ballColor: 'red',
-    pocketId: 'BR',
+    pocketId: 'TM',
     willPot: false,
-    missBounceNorm: { x: 0.94, y: 0.955 },
-    missFinalNorm: { x: 0.74, y: 0.78 },
-    cueEndNorm: { x: 0.54, y: 0.64 },
-    durationMs: 920,
+    missBounceNorm: { x: 0.535, y: 0.032 },
+    missFinalNorm: { x: 0.62, y: 0.24 },
+    cueEndNorm: { x: 0.74, y: 0.34 },
+    rollMs: 1450,
   },
 ];
 
@@ -138,54 +138,54 @@ export function getOpponentBreakRunPlan(dZone: DZoneRegion): OpponentBreakRunPla
 export const OPPONENT_OPENING_BREAK_PLAN: ScriptedBreakPlan = {
   zone: 'D_BOT',
   impactNorm: { x: 0.766, y: 0.515 },
-  approachMs: 360,
+  approachMs: 420,
   trajectories: [
     // 白球：对手开球偏厚，白球弹回中台偏左上方 (0.44, 0.44)，直接给玩家漏出大好机会！
     {
       ballId: 'cue',
       delayMs: 0,
-      durationMs: 1550,
+      durationMs: 1850,
       waypoints: [{ x: 0.68, y: 0.94, railHit: true }],
       end: { x: 0.44, y: 0.44 },
     },
     // 10 颗核心红球微散在粉球右侧
-    { ballId: 'red_1', delayMs: 0, durationMs: 600, end: { x: 0.768, y: 0.500 } },
-    { ballId: 'red_2', delayMs: 15, durationMs: 660, end: { x: 0.782, y: 0.470 } },
-    { ballId: 'red_3', delayMs: 15, durationMs: 660, end: { x: 0.783, y: 0.532 } },
-    { ballId: 'red_4', delayMs: 25, durationMs: 740, end: { x: 0.797, y: 0.442 } },
-    { ballId: 'red_5', delayMs: 25, durationMs: 760, end: { x: 0.798, y: 0.502 } },
-    { ballId: 'red_6', delayMs: 30, durationMs: 780, end: { x: 0.798, y: 0.562 } },
-    { ballId: 'red_7', delayMs: 35, durationMs: 820, end: { x: 0.814, y: 0.472 } },
-    { ballId: 'red_8', delayMs: 35, durationMs: 840, end: { x: 0.814, y: 0.534 } },
-    { ballId: 'red_9', delayMs: 40, durationMs: 880, end: { x: 0.830, y: 0.502 } },
+    { ballId: 'red_1', delayMs: 0, durationMs: 700, end: { x: 0.768, y: 0.500 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 760, end: { x: 0.782, y: 0.470 } },
+    { ballId: 'red_3', delayMs: 15, durationMs: 760, end: { x: 0.783, y: 0.532 } },
+    { ballId: 'red_4', delayMs: 25, durationMs: 840, end: { x: 0.797, y: 0.442 } },
+    { ballId: 'red_5', delayMs: 25, durationMs: 860, end: { x: 0.798, y: 0.502 } },
+    { ballId: 'red_6', delayMs: 30, durationMs: 880, end: { x: 0.798, y: 0.562 } },
+    { ballId: 'red_7', delayMs: 35, durationMs: 920, end: { x: 0.814, y: 0.472 } },
+    { ballId: 'red_8', delayMs: 35, durationMs: 940, end: { x: 0.814, y: 0.534 } },
+    { ballId: 'red_9', delayMs: 40, durationMs: 980, end: { x: 0.830, y: 0.502 } },
     // 漏给玩家的机会红球 red_10：停在右上中台极佳直线进攻位 (0.68, 0.26) 攻右上底袋！
     {
       ballId: 'red_10',
       delayMs: 25,
-      durationMs: 1450,
+      durationMs: 1650,
       waypoints: [{ x: 0.74, y: 0.04, railHit: true }],
       end: { x: 0.68, y: 0.26 },
     },
-    { ballId: 'red_11', delayMs: 40, durationMs: 1120, end: { x: 0.825, y: 0.365 } },
-    { ballId: 'red_12', delayMs: 40, durationMs: 1150, end: { x: 0.815, y: 0.640 } },
+    { ballId: 'red_11', delayMs: 40, durationMs: 1280, end: { x: 0.825, y: 0.365 } },
+    { ballId: 'red_12', delayMs: 40, durationMs: 1320, end: { x: 0.815, y: 0.640 } },
     {
       ballId: 'red_13',
       delayMs: 50,
-      durationMs: 1480,
+      durationMs: 1680,
       waypoints: [{ x: 0.968, y: 0.37, railHit: true }],
       end: { x: 0.880, y: 0.335 },
     },
     {
       ballId: 'red_14',
       delayMs: 55,
-      durationMs: 1450,
+      durationMs: 1650,
       waypoints: [{ x: 0.972, y: 0.54, railHit: true }],
       end: { x: 0.882, y: 0.555 },
     },
     {
       ballId: 'red_15',
       delayMs: 50,
-      durationMs: 1500,
+      durationMs: 1700,
       waypoints: [{ x: 0.945, y: 0.82 }],
       end: { x: 0.892, y: 0.700 },
     },

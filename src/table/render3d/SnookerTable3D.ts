@@ -20,7 +20,11 @@ export interface Scene3DFrameState {
   balls: SimBall[];
   aimAngle: number;
   showCueAndAim: boolean;
-  cuePullbackNorm: number; // 0~1
+  cuePullbackNorm: number; // 0~1（支持负值做送杆前冲，支持运杆来回推拉）
+  /** 球杆收杆/再架杆额外后退偏移（0=正常架杆，>0=向后收杆退出） */
+  cueRetractOffset?: number;
+  /** 球杆附着锚点覆盖（运杆/击球后收杆时固定在出杆点，不跟随已飞走的白球移动！） */
+  cueAnchorPx?: { x: number; y: number } | null;
   aimGuide: AimGuideResult | null;
   cameraMode: CameraMode3D;
   isSimulating: boolean;
@@ -422,24 +426,26 @@ export class SnookerTable3D {
       botMat.opacity = isTop ? 0.12 : 0.36;
     }
 
-    // 3. 3D 球杆位置与出杆前冲动效
+    // 3. 3D 球杆位置、运杆推拉、出杆前冲与收杆后撤动效
     const cueBall = state.balls.find((b) => b.color === 'cue' && !b.potted);
     if (this.strikeAnimMs > 0) {
       this.strikeAnimMs = Math.max(0, this.strikeAnimMs - dtSec * 1000);
     }
 
-    if (cueBall && (state.showCueAndAim || this.strikeAnimMs > 0)) {
+    const anchor = state.cueAnchorPx ?? (cueBall ? { x: cueBall.x, y: cueBall.y } : null);
+    if (anchor && (state.showCueAndAim || this.strikeAnimMs > 0)) {
       this.cueGroup.visible = true;
-      const cx = pxTo3DX(cueBall.x);
-      const cz = pxTo3DZ(cueBall.y);
+      const cx = pxTo3DX(anchor.x);
+      const cz = pxTo3DZ(anchor.y);
       this.cueGroup.position.set(cx, BALL_R_3D, cz);
-      // 球杆局部轴沿 +X 向后延伸，旋转使其指向瞄准反方向
+      // 球杆局部轴沿 -X 向后延伸，旋转使其指向瞄准反方向
       this.cueGroup.rotation.y = -state.aimAngle;
 
+      const retract = state.cueRetractOffset ?? 0;
       const pullback =
         this.strikeAnimMs > 0
-          ? -0.05 + (this.strikeAnimMs / 150) * 0.35
-          : 0.04 + state.cuePullbackNorm * 0.55;
+          ? -0.04 + (this.strikeAnimMs / 150) * 0.34 + retract
+          : 0.03 + state.cuePullbackNorm * 0.58 + retract;
       const innerStick = this.cueGroup.children[0];
       if (innerStick) {
         innerStick.position.x = -pullback;
