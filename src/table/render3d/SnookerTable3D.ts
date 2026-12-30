@@ -744,29 +744,34 @@ export class SnookerTable3D {
       }
     }
 
-    // 5. 六个深邃袋洞 + 金属黄铜袋口包边
+    // 5. 六个深邃袋洞（纯暗色凹陷袋口，无金黄色圆环）
     const brassMat = new THREE.MeshStandardMaterial({
       color: '#D4A548',
       roughness: 0.24,
       metalness: 0.88,
     });
     const holeMat = new THREE.MeshBasicMaterial({ color: '#030508' });
+    const leatherMat = new THREE.MeshStandardMaterial({
+      color: '#161414',
+      roughness: 0.85,
+      metalness: 0.05,
+    });
 
     for (const p of POCKETS) {
       const px = pxTo3DX(p.x);
       const pz = pxTo3DZ(p.y);
-      const pr = p.radius * WORLD_SCALE * 1.06;
+      const pr = p.radius * WORLD_SCALE * 1.04;
 
-      // 黑色深邃袋洞
-      const hole = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr * 0.85, 0.38, 24), holeMat);
-      hole.position.set(px, -0.17, pz);
+      // 深邃黑色袋洞（与台呢齐平向下凹陷）
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr * 0.86, 0.38, 28), holeMat);
+      hole.position.set(px, -0.185, pz);
       this.scene.add(hole);
 
-      // 精致黄铜半包圈
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(pr + 0.04, 0.036, 10, 24), brassMat);
-      rim.rotation.x = Math.PI / 2;
-      rim.position.set(px, 0.19, pz);
-      this.scene.add(rim);
+      // 袋洞内侧极细暗色哑光皮口边缘（贴合台面不外凸、无金色环）
+      const liner = new THREE.Mesh(new THREE.RingGeometry(pr * 0.96, pr * 1.06, 28), leatherMat);
+      liner.rotation.x = -Math.PI / 2;
+      liner.position.set(px, 0.004, pz);
+      this.scene.add(liner);
     }
 
     // 6. 木框镶嵌铜菱形定位点
