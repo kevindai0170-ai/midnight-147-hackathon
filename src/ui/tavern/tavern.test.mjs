@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 import { levels, missingOpponents, opponent, progressKey, readProgress, unlockCondition } from './levels.ts';
+import { deckEntries, opponentAP, opponentPlans } from './opponentDecks.ts';
 
 const available = cleared => levels.filter(node => !cleared.has(node.id) &&
   !missingOpponents(node, cleared).length).map(node => node.id);
@@ -19,6 +20,22 @@ test('每位对手有独立的中英文姓名、称号、打法与五项属性',
     assert.ok(node.ratings.every(value => Number.isInteger(value) && value >= 1 && value <= 5));
   }
   assert.deepEqual(opponent('wuyize').ratings, [5, 2, 5, 4, 3]);
+});
+
+test('八份对手档案按首次出牌排序，重复牌的张数和出场轮次分开统计', () => {
+  assert.equal(opponentAP, 3);
+  const sizes = { williams: 7, zhao: 8, trump: 8, wuyize: 12, higgins: 8, osullivan: 12, selby: 9, ding: 11 };
+  for (const { id } of levels) {
+    const { hp, shield, lethal, rounds } = opponentPlans[id];
+    assert.ok(hp > lethal && lethal > 0 && shield >= 0);
+    assert.equal(rounds.length, 4);
+    const entries = deckEntries(id);
+    assert.deepEqual(entries.map(item => item.card.id), [...new Set(rounds.flat())]);
+    assert.equal(entries.reduce((total, entry) => total + entry.count, 0), sizes[id]);
+  }
+  const yellow = deckEntries('wuyize').find(entry => entry.card.id === 14);
+  assert.equal(yellow.count, 4);
+  assert.deepEqual(yellow.rounds, [1, 3, 4]);
 });
 
 test('威廉姆斯是唯一入口，打完赵心童同时开放三位对手', () => {

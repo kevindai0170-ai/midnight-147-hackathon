@@ -318,34 +318,6 @@
 .rival-card header span:last-child { font-size: .9em; letter-spacing: .04em; }
 .rival-card header .available { color: #7ee9be; }
 .rival-card header .route-badge { width: 1.42em; }
-.rival-identity {
-  display: flex;
-  align-items: center;
-  gap: 1.55em;
-  padding-block: 1.2em;
-}
-.rival-identity .route-portrait { width: 7.4em; height: 7.4em; flex: none; }
-.rival-identity h2 {
-  font-size: 1.86em;
-  font-weight: 900;
-  letter-spacing: .035em;
-  line-height: 1.28;
-  margin-block: .22em .1em;
-  text-shadow: 0 .1em #080e1b;
-}
-.rival-identity small {
-  color: #aebdcb;
-  font: 700 .84em ui-monospace, monospace;
-  letter-spacing: .12em;
-}
-.rival-identity p {
-  display: flex;
-  align-items: center;
-  gap: .75em;
-  font-size: .92em;
-  color: var(--brass);
-}
-.rival-identity p i { width: 1.7em; background: #97754d; height: 2px; }
 .rival-stats {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -390,7 +362,7 @@
   letter-spacing: .08em;
 }
 .rival-card footer { display: flex; gap: 1em; margin-top: 1.25em; }
-.rival-card button {
+.rival-card footer button {
   font-size: 1.06em;
   min-height: 2.7em;
   padding: .35em;
@@ -411,19 +383,12 @@
 @media (max-width: 480px) {
   .rival-card { width: 92vw; font-size: clamp(13px, 3.8vw, 16px); }
   .rival-card article { padding: 1.2em; }
-  .rival-identity { gap: 1em; }
-  .rival-identity .route-portrait { width: 6.2em; height: 6.2em; }
-  .rival-identity h2 { font-size: 1.42em; }
-  .rival-identity small { font-size: .76em; letter-spacing: .06em; }
   .rival-stats { gap: 3.5%; }
 }
 @media (max-height: 510px) {
   .rival-card { font-size: clamp(12px, min(3.62dvh, 3.8vw), 15px); width: min(445px, 92vw); }
   .rival-card article { padding: .92em 1.36em 1.12em; }
   .rival-card header { padding-bottom: .42em; }
-  .rival-identity { padding-block: .65em; gap: 1.1em; }
-  .rival-identity .route-portrait { width: 5.7em; height: 5.7em; }
-  .rival-identity h2 { font-size: 1.52em; margin-block: .1em; }
   .rival-stats { padding-block: .58em; }
   .rival-stats dd { padding-top: .28em; }
   .rival-notice { padding-top: .7em; }

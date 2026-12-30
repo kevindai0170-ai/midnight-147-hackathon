@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Badge, LevelTree } from './LevelTree';
 import { progressKey, readProgress, unlockCondition, type Level } from './levels';
-import { OpponentPortrait } from './OpponentPortrait';
+import { OpponentProfile } from './OpponentProfile';
 import './level-tree.css';
+import './opponent-profile.css';
 
 function loadProgress() {
   try { return readProgress(localStorage.getItem(progressKey)); }
   catch { return new Set<string>(); }
 }
-
-const attributes = ['进攻', '防守', '走位', '旋转', '解球'];
 
 interface CardProps {
   cleared: ReadonlySet<string>;
@@ -28,12 +27,13 @@ function OpponentCard({ level, cleared, close }: CardProps) {
     return () => panel.close();
   }, []);
 
-  return <dialog ref={dialog} className={condition ? 'rival-card rival-locked' : 'rival-card'}
+  return <dialog ref={dialog} className={condition ? 'rival-card rival-locked' : 'rival-card rival-open'}
     aria-labelledby={condition ? 'lock-title' : 'rival-name'}
     aria-describedby={condition ? 'lock-condition' : undefined}
     onCancel={close} onKeyDown={event => {
       if (event.key === 'Escape') event.stopPropagation();
-      if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+      if ((event.key === 'Enter' || event.key === ' ') &&
+        !(event.target instanceof Element && event.target.closest('.rival-tile'))) event.preventDefault();
     }}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <article>
@@ -50,37 +50,6 @@ function OpponentCard({ level, cleared, close }: CardProps) {
       </footer>
     </article>
   </dialog>;
-}
-
-function OpponentProfile({ level, done }: { level: Level; done: boolean }) {
-  return <>
-    <header>
-      <span>{level.id === 'ding' ? '决胜局' : '对手档案'}</span>
-      <span className="available">
-        {done && <Badge cleared />}
-        {done ? '已通关' : '已解锁'}
-      </span>
-    </header>
-    <div className="rival-identity">
-      <OpponentPortrait id={level.id} locked={false} />
-      <div>
-        <p>{level.nickname}<i aria-hidden="true" />{level.style}</p>
-        <h2 id="rival-name">{level.name}</h2>
-        <small lang="en">{level.english}</small>
-      </div>
-    </div>
-    <dl className="rival-stats">
-      {attributes.map((label, index) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd aria-label={level.ratings[index] + ' / 5'}>
-            {[1, 2, 3, 4, 5].map(point =>
-              <i key={point} className={point <= level.ratings[index] ? 'filled' : undefined} />)}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  </>;
 }
 
 export function Match({ leave }: { leave: () => void }) {
