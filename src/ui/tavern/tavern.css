@@ -132,19 +132,6 @@
   border-block-start: 1px solid #383642;
 }
 .night-stock h3 { font-size: 1.08em; font-weight: bold; }
-.night-stock i { display: block; margin: auto; }
-.night-stock .tip {
-  width: 24px; height: 20px; background: #b86437;
-  box-shadow: inset 0 5px #87ced9, inset 0 -5px #603529, 0 6px #ead2a4;
-}
-.night-stock .butt {
-  width: 12px; height: 40px; transform: rotate(38deg);
-  background: linear-gradient(#e6ab65 30%, #7c3525 30% 45%, #efc88f 45% 55%, #773929 55% 90%, #d2b697 90%);
-}
-.night-stock .glove {
-  width: 24px; height: 21px; background: #43938e;
-  box-shadow: -6px -11px 0 -4px #43938e, 5px -14px 0 -5px #539f9a, 12px 2px 0 -6px #6cb4a4, 0 6px #225065;
-}
 .night-match { width: min(96vw, max(720px, (100dvh - 235px) * 1.785), 1140px); padding: 10px 0; }
 .night-match header { margin-bottom: 10px; }
 @media (max-width: 720px), (pointer: coarse) {
@@ -152,7 +139,7 @@
   .night-bar h1 small { display: block; margin-left: 0; font-size: 10px; }
   .night-bar { gap: 4px; }
   .night-touch { display: inline; }
-  .night-stock { grid-template-columns: 1fr auto; font-size: 14px; gap: 5px; }
-  .night-stock i { display: none; }
+  .night-stock { grid-template-columns: 36px minmax(0,1fr) auto; font-size: 14px; gap: 5px; }
+  .night-stock button { padding:.5em; }
   .night-panel footer { font-size: 14px; }
 }

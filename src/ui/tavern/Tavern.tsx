@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { buy, loadWallet, stock, storageKey } from '../../core/tavernShop';
+import { loadWallet, storageKey } from '../../core/tavernShop';
+import { Shop } from './Equipment';
+import { Battle } from './Battle';
 import { Match } from './Match';
 import { startScene } from './scene';
 import type { Player } from './sprites';
 import { entrance, height, width, type Resident } from './world';
 import './tavern.css';
 
-type Screen = 'hall' | 'shop' | 'match' | Resident;
+type Screen = 'battle' | 'hall' | 'shop' | 'match' | Resident;
 
 export function Tavern() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -54,7 +56,9 @@ export function Tavern() {
   const leave = () => setScreen('hall');
   return (
     <main className="night">
-      {screen === 'match' ? (
+      {screen === 'battle' ? (
+        <Battle wallet={wallet} update={setWallet} leave={leave} temporary={temporary} shop={() => setScreen('shop')} />
+      ) : screen === 'match' ? (
         <Match leave={leave} reward={() => setWallet(w => ({ ...w, coins: w.coins + 10 }))} />
       ) : (
         <div className="night-frame">
@@ -83,37 +87,14 @@ export function Tavern() {
                 {speaker.destination
                   ? <button onClick={leave}>先逛逛 <kbd>Esc</kbd></button>
                   : <button onClick={() => talk(speaker)}>再聊聊</button>}
+                {speaker.destination === 'match' && <button onClick={() => setScreen('battle')}>卡牌对战</button>}
                 <button className="primary" autoFocus onClick={() => setScreen(speaker.destination ?? 'hall')}>
-                  {speaker.destination === 'match' ? '进入球局' : speaker.destination === 'shop' ? '进入商店' : '结束交谈'} <kbd>E</kbd>
+                  {speaker.destination === 'match' ? '球桌练习' : speaker.destination === 'shop' ? '进入商店' : '结束交谈'} <kbd>E</kbd>
                 </button>
               </footer>
             </section>
           </div>}
-          {screen === 'shop' && <div className="night-shade">
-            <section role="dialog" aria-modal="true" aria-label="球具商店" className="night-panel shop">
-              <header>
-                <h2>球具商店</h2>
-                <strong aria-live="polite">◆ {wallet.coins}</strong>
-              </header>
-              <p>购入后自动装备。加成仅用于卡牌战，练习台不生效。</p>
-              {stock.map(item => {
-                const owned = wallet.items.includes(item.id);
-                const poor = wallet.coins < item.price;
-                return <div key={item.id} className="night-stock">
-                  <i className={item.slot} aria-hidden="true" />
-                  <div><h3>{item.name}</h3><small>{item.effect}</small></div>
-                  <button disabled={owned || poor} aria-label={item.name + (owned ? '已装备' : '购买')}
-                    onClick={() => setWallet(w => buy(w, item))}>
-                    {owned ? '已装备' : poor ? '金币不足 · ' + item.price : '购买 ◆ ' + item.price}
-                  </button>
-                </div>;
-              })}
-              <footer>
-                <small>{temporary ? '浏览器未允许存档，仅本次有效' : '收官练习进球可赚取金币'}</small>
-                <button autoFocus onClick={leave}>返回大厅 <kbd>Esc</kbd></button>
-              </footer>
-            </section>
-          </div>}
+          {screen === 'shop' && <Shop wallet={wallet} update={setWallet} leave={leave} temporary={temporary} />}
         </div>
       )}
     </main>
