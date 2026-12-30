@@ -85,6 +85,49 @@
   border: .28em solid transparent;
   border-top-color: #ffe5ad;
 }
+.night-frame .night-prompt.seat-prompt {
+  width:auto;
+  height:auto;
+  padding:.32em .58em;
+  white-space:nowrap;
+  font: bold clamp(11px,1.05vw,20px)/1.1 "Microsoft YaHei",sans-serif;
+}
+.night-guide {
+  pointer-events:none;
+  position:absolute;
+  bottom:calc(var(--bar) + 1.5%);
+  right:1.1%;
+  padding:.52em 1.05em;
+  background:linear-gradient(110deg,#0b1521f7,#12121eed);
+  color:#ffedd0;
+  font:600 clamp(11px,min(1.05vw,1.82dvh),20px)/1.78 "Microsoft YaHei",sans-serif;
+  text-shadow:1px 2px #000;
+}
+.night-guide p::first-letter { color:#f8c366; letter-spacing:.34em }
+.night-frame[data-guide-away] .night-guide { opacity:.22 }
+.night-bar .night-help,.night-wallet { white-space:nowrap }
+@media (max-width:1100px),(max-height:670px) {
+  .night-guide { padding:.34em .65em; line-height:1.55 }
+  .night-bar .night-help { font-size:12px }
+}
+@media (max-width:920px),(max-height:660px) {
+  .night-bar .night-help span:first-child,.night-bar h1 small,.night-wallet time,.hall-tools kbd { display:none }
+}
+@media (max-width:520px),(max-height:365px) {
+  .night-bar h1 { display:none }
+  .night-bar .hall-tools button { padding:.35em .4em }
+  .night-guide { font-size:9px; line-height:1.45 }
+}
+/* On a portrait display the letterbox has room for a readable guide. */
+@media (max-aspect-ratio:1/1) and (min-height:550px) {
+  .night .night-frame .night-guide {
+    position:fixed;
+    bottom:max(2dvh,env(safe-area-inset-bottom));
+    right:3vw;
+    font-size:clamp(12px,2.5vw,16px);
+    opacity:1;
+  }
+}
 .night-shade {
   position: fixed;
   inset: 0;

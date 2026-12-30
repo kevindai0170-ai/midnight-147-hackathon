@@ -4,6 +4,7 @@ import type { PhysicsShotRequest, PhysicsShotResult } from '../../shared/types';
 import type { PhysicsCallbacks } from '../../table/physics/engine';
 import { SnookerTable3D, type CameraMode3D } from '../../table/render3d/SnookerTable3D';
 import { FinishShot } from './finishShot';
+import selbyPortrait from './selby-standing.png';
 
 const cameras = [
   ['cue_3d','3D 跟杆瞄准'],
@@ -15,15 +16,30 @@ interface Props {
   request:PhysicsShotRequest;
   paused:boolean;
   guides:boolean;
+  rack:number;
   onComplete:(result:PhysicsShotResult)=>void;
 }
 
-// TableStage's demonstration controls always supply a null guide. Use the
-// same public 3D renderer and world directly for the playable finishing shot.
-export default function FinishTable({request,paused,guides,onComplete}:Props) {
-  const [shot] = useState(()=>new FinishShot(request));
+// Adapt the table team's 33adbcb cut-in to the night match. The incoming
+// escape request mounts the actual playable layout behind an opaque portrait.
+const revealAt=2680;
+const cutDuration=revealAt+720;
+const skipAfter=950;
+const lines=[
+  '只要白球还留在台上，这局就还没结束。——看看这一杆，你打算怎么解。',
+  '急着进攻的人，最容易在凌晨犯错。——这次，把白球藏得再深一点。',
+];
+
+export default function FinishTable({request,paused,guides,rack,onComplete}:Props) {
+  const [shot] = useState(()=>new FinishShot(request,rack));
   const [camera,setCamera] = useState<CameraMode3D>(request.mode==='selby_escape'?'top_3d':'cue_3d');
-  const [hiding,hide]=useState(false);
+  const elapsed=useRef(request.mode==='selby_escape'?0:cutDuration);
+  const [cut,setCut]=useState(elapsed.current);
+  const defending=cut<cutDuration;
+  const quote=lines[request.attemptIndex===1?0:1];
+  function skip() {
+    if (!paused && elapsed.current>=skipAfter && elapsed.current<revealAt) elapsed.current=revealAt;
+  }
   const adjustable=(request.presetId?.startsWith('selby_') || request.requestId.includes('/p08_fin_') || request.requestId.includes('/p06_') || request.requestId.includes('/p05/') || request.requestId.includes('/p03_fin_') || request.requestId.includes('/p04_fin_')) && !request.lockPowerAndSpin;
   const [power,setPower]=useState(shot.power);
   const [tip,setTip]=useState(4);
@@ -55,38 +71,33 @@ export default function FinishTable({request,paused,guides,onComplete}:Props) {
       },
     };
 
-    let defense:{move:(ms:number)=>void;ms:number;result:PhysicsShotResult} | undefined;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let last = performance.now();
     function frame(now:number) {
       const result = shot.advance(now-strikeAt.current,impacts);
       const view = display();
-      if (defense && !view.paused) {
-        const old=defense.ms;
-        defense.ms+=now-last;
-        if (old<800 && defense.ms>=800) soundManager.playSfx('cue.strike.medium',.5);
-        defense.move(defense.ms);
+      const dt=Math.max(0,now-last);
+      const old=elapsed.current;
+      if (old<cutDuration && !view.paused) {
+        elapsed.current=Math.min(cutDuration,old+dt);
+        if (old<1620 && elapsed.current>=1620) soundManager.playSfx('cue.strike.soft',.48);
+        if (old<1800 && elapsed.current>=1800) soundManager.playSfx('ball.hit.kiss',.36);
+        setCut(elapsed.current);
       }
+      // Use the public tracking camera under cover, then let the renderer
+      // ease from the white ball back to the overhead view used for aiming.
+      const closeup=!reduced && elapsed.current<revealAt;
       scene.render({
-        balls:shot.world.balls,aimAngle:shot.angle,aimGuide:shot.guide(view.guides),
+        balls:shot.world.balls,aimAngle:shot.angle,aimGuide:shot.guide(view.guides && !closeup),
         showCueAndAim:!shot.struck,cueAnchorPx:shot.origin,cuePullbackNorm:shot.power/100,
-        cameraMode:view.camera,isSimulating:shot.struck,isBreakMode:false,showDZoneDebug:false,
+        cameraMode:closeup?'cue_3d':view.camera,isSimulating:shot.struck,isBreakMode:false,showDZoneDebug:false,
         shakeIntensity:0,timeSec:now/1000,
-      },Math.min(.1,Math.max(0,(now-last)/1000)));
+      },view.paused?0:Math.min(.1,dt/1000));
       last = now;
-      if (defense && defense.ms>=1900) {
-        onComplete(defense.result);
-        return;
-      }
       if (result) {
-        soundManager.playSfx(result.escaped?'escape.success':result.potted && !result.foul?'result.win.match':result.foul?'foul.miss':'player.miss.soft',.85);
-        const move=(!result.potted || result.foul) && shot.defense();
-        if (move) {
-          defense={move,ms:0,result};
-          hide(true);
-          setCamera('top_3d');
-          animation=requestAnimationFrame(frame);
-          return;
-        }
+        if (result.escaped || (result.potted && !result.foul))
+          soundManager.playSfx(result.escaped?'escape.success':'result.win.match',.85);
+        else if (result.foul) soundManager.playSfx('foul.miss',.38);
         onComplete(result);
         return;
       }
@@ -103,7 +114,7 @@ export default function FinishTable({request,paused,guides,onComplete}:Props) {
 
   function fire() {
     const scene = table.current;
-    if (!scene || paused || shot.struck) return;
+    if (!scene || paused || defending || shot.struck) return;
     if (adjustable) {
       shot.power=power;
       shot.tipX=tip%3-1;
@@ -119,6 +130,13 @@ export default function FinishTable({request,paused,guides,onComplete}:Props) {
 
   const key = useEffectEvent((e:KeyboardEvent)=>{
     if (paused || shot.struck || e.defaultPrevented || (e.target instanceof HTMLInputElement && e.code!=='Space')) return;
+    if (defending) {
+      if (e.code==='Space' || e.code==='Enter') {
+        e.preventDefault();
+        if (!e.repeat) skip();
+      }
+      return;
+    }
     if (e.code==='Space') {
       if (e.target instanceof HTMLButtonElement) return;
       e.preventDefault();
@@ -151,13 +169,22 @@ export default function FinishTable({request,paused,guides,onComplete}:Props) {
   return <div className="shot-stage" data-camera={camera} data-rolling={rolling}>
     <div className="finish-bed" ref={surface}
       onPointerDown={e=>{
-        if (!e.isPrimary || e.button!==0 || paused || shot.struck) return;
+        if (!e.isPrimary || e.button!==0 || paused || defending || shot.struck) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {id:e.pointerId,x:e.clientX};
         aim(e);
       }}
       onPointerMove={aim}
       onLostPointerCapture={e=>{ if (drag.current?.id===e.pointerId) drag.current = null; }}/>
+    {defending ? <button type="button" className="selby-cut" aria-label="塞尔比做斯诺克，跳过特写"
+      style={{opacity:Math.min(1,(cutDuration-cut)/720)}} onClick={skip}>
+      <img src={selbyPortrait} alt="马克·塞尔比" draggable={false}/>
+      <span>
+        <b>MARK SELBY · 守夜</b>
+        <span>「{quote.slice(0,Math.max(0,Math.floor((cut-340)/42)))}」</span>
+        <small>{cut>=skipAfter?'空格 / 点击跳过':'塞尔比做斯诺克'}</small>
+      </span>
+    </button> : <>
     <div className="camera-switch" role="group" aria-label="球桌视角">
       {cameras.map(([id,label])=><button type="button" key={id} aria-pressed={camera===id}
         disabled={rolling} onMouseDown={e=>e.preventDefault()} onClick={()=>setCamera(id)}>{label}</button>)}
@@ -169,7 +196,8 @@ export default function FinishTable({request,paused,guides,onComplete}:Props) {
         <button key={name} aria-label={name} title={name} aria-pressed={tip===i} onMouseDown={e=>e.preventDefault()} onClick={()=>setTip(i)}/>)}</div>
     </div>}
     <button type="button" className="strike" disabled={rolling} onClick={fire}>
-      {hiding?'塞尔比做斯诺克…':rolling?'球体滚动中…':'出杆 (空格)'}
+      {rolling?'球体滚动中…':'出杆 (空格)'}
     </button>
+    </>}
   </div>;
 }

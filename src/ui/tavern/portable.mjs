@@ -20,7 +20,9 @@ const result = await build({
   root, base: './', publicDir: false, logLevel: 'error',
   build: {
     write: false, modulePreload: false, cssCodeSplit: false,
-    assetsInlineLimit: file => /\.(wav|ogg)$/i.test(file),
+    // A lazy chunk runs after document.currentScript has cleared under file://.
+    // Embed its portrait so it never resolves relative to the launch HTML.
+    assetsInlineLimit: file => /\.(wav|ogg)$/i.test(file) || file.endsWith('selby-standing.png'),
     rolldownOptions: {
       input: join(root, 'src/main.tsx'),
       output: {
@@ -50,13 +52,14 @@ const guide = [
   '午夜 147　｜　全装备通关测试档',
   '',
   '1. 将压缩包完整解压到本地文件夹。保留 assets 文件夹，双击「开始游戏.html」。推荐用电脑上的 Edge 或 Chrome 打开。无需安装游戏或联网。',
-  '2. 看完片头或按 Esc 跳过，看到「按任意键继续」后再按一次键。若浏览器静音，点右上角「开启声音」。',
+  '2. 默认有声。若浏览器暂停自动播放，按任意键开始。看完片头或按 Esc 跳过，看到「按任意键继续」后再按一次键。片头、大厅和比赛中都能切换静音。',
   '3. 选「读取存档」→「新建全装备通关档」。每次新建都分配独立位置，已玩的存档会保留。',
   '4. 接着上次玩请点「继续游戏」，或在「读取存档」中按编号和时间选回旧档。选「新游戏」从 30 金币、12 张行动卡开始。',
   '',
   '通关档内有 ' + wallet.coins.toLocaleString('zh-CN') + ' 金币，已击败 ' + cleared.length + ' 位对手，持有 ' + stock.length + ' 件装备与 ' + deck.length + ' 张行动卡。',
-  '按 B 换装，按 C 查看牌册。点击左边的老板，可从基础属性开始升级或花钱删除行动卡。删除不会影响装备。',
-  '点击大厅左上方酒保，选「来一杯」，可重打任意关卡。击败丁俊晖后进入通关结算和片尾。黑屏提示出现后按键退出。',
+  'W A S D 移动，靠近空座按 E 坐下，再按 E 或移动键起身。按 B 换装，按 C 查看牌册。与左侧老板交谈可升级属性或删除行动卡。左下方装备师可购买和置换装备。',
+  '点击大厅左上方酒保，选「来一杯」，可重打任意已解锁关卡。击败丁俊晖后进入通关结算和片尾。出现退出提示后，稍候即可观看制作花絮，也可以按任意键退出。',
+  '已有通关档时，按 Esc 从大厅返回主菜单，选择「重看片尾」即可再次观看。',
   '',
   '存档保存在当前浏览器。换电脑、换浏览器、移动目录或清除网站数据后，请重新创建测试档。不要用隐私窗口长期游玩。',
   '随包的「全装备通关档.json」与内置初始数据相同，供备份核对。直接选菜单即可，无需手动导入。个人游玩记录不会写回此文件。',

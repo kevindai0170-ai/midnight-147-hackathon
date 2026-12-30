@@ -138,7 +138,7 @@ function PlayerHead({ id }: { id: OpponentId }) {
       <path fill="#bc7257" d="M6 13h2v2H7v-1H6zM17 14h2v1h-2z"/>
       <path fill="#dc8967" d="M11 14h2v1h-2zM21 14h1v1h-1z"/>
       <path fill="#523133" d="M12 9h4v1h-4zM19 9h3v1h-3z"/>
-      <path fill="#100c17" d="M13 11h2v3h-2zM19 11h2v3h-2z"/>
+      <path className="rival-eyes" fill="#100c17" d="M13 11h2v3h-2zM19 11h2v3h-2z"/>
       <path fill="#723c35" d="M15 16h4v1h-4z"/>
       {players[id].hair}
   </>;
@@ -169,7 +169,7 @@ export function OpponentSprite({ id, seated }: { id: OpponentId; seated: boolean
       <path fill={shirt} d="M14 27h4v4h2v2h3v3h-3v-1h-2v-2h-2v-2h-2z"/>
       <path fill="#100e18" d="M22 35h5v2h1v5h-4v-2h-2z"/>
       <path fill="#f7b681" d="M23 36h3v2h1v3h-2v-2h-2z"/>
-      <g transform="translate(10 10) rotate(13 13 16)"><PlayerHead id={id} /></g>
+      <g transform="translate(10 10) rotate(13 13 16)"><g className="rival-bow"><PlayerHead id={id} /></g></g>
     </> : <>
       {/* Trousers and shoes */}
       <path fill="#080913" d="M9 32h17v14h2v2h2v3H18v-9h-1v9H6v-4h2V36h1z"/>
@@ -177,6 +177,7 @@ export function OpponentSprite({ id, seated }: { id: OpponentId; seated: boolean
       <path fill="#575260" d="M10 36h2v10h-2zM19 39h1v7h-1zM8 48h5v1H8zM21 48h5v1h-5z"/>
       <path fill="#252435" d="M14 36h9v1h-4v2h-3v7h-2zM22 39h2v7h-2z"/>
       {/* Jacket, bent sleeve and bow tie */}
+      <g className="rival-breath">
       <path fill="#090a14" d="M2 30v-5h2v-3h4v-2h5v-2h9v2h4v4h2v3h5v6h-8v3h-5v2h-4v-2H9v-2H5v-2H3v-2z"/>
       <path fill={shade} d="M4 29v-4h2v-2h5v4H9v3h2v3H8v-2H6v-2zM23 22h2v4h2v2h4v4h-7z"/>
       <path fill={shirt} d="M4 28v-3h2v-2h4v4H8v3H6v-2zM25 27h1v2h4v2h-5zM12 20h11v9H12z"/>
@@ -186,6 +187,7 @@ export function OpponentSprite({ id, seated }: { id: OpponentId; seated: boolean
       <path fill={tie} d="M15 21h2v1h2v-1h2v3h-2v-1h-2v1h-2z"/>
       <path fill="#f5b480" d="M8 30h3v3H8z"/>
       {/* Ash cue with a separate chalked tip and wrap */}
+      <g className="rival-grip">
       <path fill="#0a0910" d="M29 9h4v41h-4z"/>
       <path fill="#f6cd89" d="M30 11h2v27h-2z"/>
       <path fill="#6bbecd" d="M30 10h2v1h-2z"/>
@@ -194,7 +196,9 @@ export function OpponentSprite({ id, seated }: { id: OpponentId; seated: boolean
       <path fill="#0b0a14" d="M27 26h7v7h-7z"/>
       <path fill="#cb8157" d="M28 27h5v5h-5z"/>
       <path fill="#ffd198" d="M28 27h4v3h-4z"/>
+      </g>
       <g transform="translate(3 1)"><PlayerHead id={id} /></g>
+      </g>
     </>}
   </svg>;
 }

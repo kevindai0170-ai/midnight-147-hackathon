@@ -20,6 +20,7 @@ import { MatchScene, type Scene } from './MatchScene';
 import { OpponentSprite } from './OpponentPortrait';
 import { DawnClearance, MatchTable } from './MatchTable';
 import { paintStandingPlayer } from './traveller';
+import { chooseRack } from './selbyRack';
 import './firstMatch.css';
 import './matchMotion.css';
 
@@ -112,6 +113,7 @@ export function FirstMatch(props:Account & {win:()=>void;ending:()=>void;rival:R
   const feather=rival==='zhao';
   const create = ()=>newStage(rival+'-'+(++run),loadout(wallet),rival,{...wallet,cleared:props.cleared});
   const [match,setMatch] = useState(create);
+  const [rack,setRack] = useState(()=>watch?chooseRack():0);
   const latest = useRef<StageOne | null>(match);
   const [selected,select] = useState(-1);
   const [panel,show] = useState<Overlay>();
@@ -187,6 +189,7 @@ export function FirstMatch(props:Account & {win:()=>void;ending:()=>void;rival:R
 
   function again() {
     const next = create();
+    if (watch) setRack(chooseRack(rack));
     latest.current=next;
     play(undefined);
     setScene('opening');
@@ -238,6 +241,10 @@ export function FirstMatch(props:Account & {win:()=>void;ending:()=>void;rival:R
     }
     if (next===match) return;
     latest.current=next;
+    if (typeof action==='object' && action.mode!=='break_free' &&
+        (action.mode==='selby_escape' ? !action.escaped : !action.potted)) {
+      sound.play('player.sigh',phase==='opening'?1.05:1);
+    }
     const slot = typeof action==='number' ? action : opponent ? match.step : undefined;
     if (slot!==undefined) sound.play('reward.card.flip',opponent ? .89 : 1);
     if (action==='Q') sound.play('skill.q');
@@ -401,7 +408,7 @@ export function FirstMatch(props:Account & {win:()=>void;ending:()=>void;rival:R
           <small className="round-damage">本轮卡牌已扣 {s.roundDamage} 生命　·　超出 {nightDamage.threshold} 的部分按 {nightDamage.overflow}% 计</small>}
       </div>}
       {!scene && shot && <MatchTable key={shot.requestId} duel={s} rival={rival} request={shot} paused={!!panel || locked} guides={guides}
-        choosePlan={()=>sound.play('ui.page')}
+        rack={rack} choosePlan={()=>sound.play('ui.page')}
         onResult={send} leave={leave}/>}
       {(player||opponent) && <>
         <div className={'event-line'+(counting?' countdown':'')} role="status" key={match.journal.length}>

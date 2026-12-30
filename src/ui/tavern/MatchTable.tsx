@@ -131,6 +131,7 @@ interface TableProps {
   request: PhysicsShotRequest;
   paused: boolean;
   guides: boolean;
+  rack: number;
   choosePlan: ()=>void;
   onResult: (shot:PhysicsShotResult)=>void;
   leave: ()=>void;
@@ -138,7 +139,7 @@ interface TableProps {
 
 // Each request mounts one engine. Only its result enters the card state machine.
 // No opponent run, opportunity shot, or overlay hand is scheduled here.
-export function MatchTable({duel,rival,request,paused,guides,onResult,leave,choosePlan}:TableProps) {
+export function MatchTable({duel,rival,request,paused,guides,rack,onResult,leave,choosePlan}:TableProps) {
   const escape=request.mode==='selby_escape';
   const watch=request.requestId.endsWith('/p07_open') || request.presetId?.startsWith('selby_');
   const stars=request.requestId.includes('/p08_');
@@ -243,7 +244,7 @@ export function MatchTable({duel,rival,request,paused,guides,onResult,leave,choo
                 if (id===request.requestId+'/break') setBreakDone(true);
               }}/> : opening ? <TableStage phase="OPENING_BREAK" redsLeft={15}
               pendingShot={request} onShotComplete={accept} onAnimComplete={noAnimation}/>
-              : <FinishTable request={request} paused={paused} guides={guides} onComplete={accept}/>}
+              : <FinishTable request={request} paused={paused} guides={guides} rack={rack} onComplete={accept}/>}
           </Suspense>}
       </TableBoundary>
     </div>

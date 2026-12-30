@@ -1,11 +1,12 @@
 import { traveller } from './traveller';
-import { conversation, type Point, type Resident } from './world.ts';
+import { conversation, type Point, type Resident, type Seat } from './world.ts';
 
 type Context = CanvasRenderingContext2D;
 export interface Player extends Point {
   facing: 'up' | 'down' | 'left' | 'right';
   stride: number;
   follow?: boolean;
+  seat?: Seat;
 }
 
 const ink = '#100e17';

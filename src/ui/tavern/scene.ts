@@ -1,5 +1,6 @@
 import './camera.css';
-import { booths, guestAt, roundTables, snooker, height, nearby, residents, route, walkable, width, type Point, type Resident } from './world';
+import { booths, roundTables, height, interaction, residents, route, targetAt, walkable, width, type Interaction, type Point, type Resident } from './world';
+import { clipFurniture } from './foreground';
 import { person, type Player } from './sprites';
 
 const directions: Record<string, [number, number]> = {
@@ -38,32 +39,30 @@ function draw(ctx: CanvasRenderingContext2D, player: Player, t: number, target?:
     ctx.ellipse(target.x, target.y, 16, 7, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  const cast = [...residents, player].sort((a, b) => a.y - b.y);
+  const seat = player.seat;
+  const hero = seat ? {...player,x:seat.x,y:seat.y+(seat.kind==='bench'?42:22),facing:seat.facing} : player;
+  const cast = [...residents, hero].sort((a, b) => a.y - b.y);
   for (const actor of cast) {
-    if (actor === player) {
-      const behindTable = actor.y < snooker.top + 18 && actor.x > snooker.left && actor.x < snooker.right;
-      ctx.strokeStyle = behindTable ? 'transparent' : '#ffe4a8b0';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(actor.x, actor.y, 31, 9, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      // The upper edge of the snooker table hides feet in the back aisle.
-      if (behindTable) {
-        ctx.save();
+    if (actor === hero) {
+      ctx.save();
+      clipFurniture(ctx,actor.x,actor.y,seat);
+      if (!seat) {
+        ctx.strokeStyle = '#ffe4a8b0';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.rect(0, 0, width, snooker.top);
-        ctx.clip();
-        person(ctx, player, t);
-        ctx.restore();
-        continue;
+        ctx.ellipse(actor.x, actor.y, 31, 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
-    }
-    person(ctx, actor, t);
+      person(ctx, actor, t);
+      ctx.restore();
+    } else person(ctx, actor, t);
   }
 }
 
+export interface HallPrompt { target:Interaction; seated:boolean; activate:()=>void }
+
 export function startScene(canvas: HTMLCanvasElement, player: Player,
-  onNear: (npc?: Resident) => void, talk: (npc: Resident) => void) {
+  onNear: (prompt?: HallPrompt) => void, talk: (npc: Resident) => void) {
   const ctx = canvas.getContext('2d')!;
   // Pan the backdrop, characters and interaction prompt as one layer.
   const room = canvas.parentElement!;
@@ -85,9 +84,12 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
   room.parentElement?.querySelector('.night-help')?.append(toggle);
   const held = new Set<string>();
   let path: Point[] = [];
-  let guest: Resident | undefined;
-  let current = nearby(player);
-  onNear(current);
+  let destination: Interaction | undefined;
+  let current = player.seat ?? interaction(player);
+  function prompt() {
+    onNear(current ? {target:current,seated:!!player.seat,activate} : undefined);
+  }
+  prompt();
   let last = performance.now();
   let frame = 0;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -99,16 +101,41 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
     if (Math.abs(target - zoom) < 0.001) zoom = target;
     const pan = (center: number, extent: number) =>
       Math.max(1 - zoom, Math.min(0, 0.5 - zoom * center / extent)) * 100;
-    room.style.transform = 'translate(' + pan(player.x, width) + '%, ' +
-      pan(player.y - 48, height) + '%) scale(' + zoom + ')';
+    const focus=player.seat ?? player;
+    room.style.transform = 'translate(' + pan(focus.x, width) + '%, ' +
+      pan(focus.y - 48, height) + '%) scale(' + zoom + ')';
+    // Keep the guide clear of the traveller in the bottom-right aisle.
+    const screenX=focus.x*zoom/width+pan(focus.x,width)/100;
+    const screenY=focus.y*zoom/height+pan(focus.y-48,height)/100;
+    room.parentElement?.toggleAttribute('data-guide-away',screenX>.63 && screenY>.76);
   }
   camera(0);
 
   function stop() {
     held.clear();
     path = [];
-    guest = undefined;
+    destination = undefined;
     player.stride = 0;
+  }
+
+  function stand() {
+    if (!player.seat) return;
+    // The walkable departure point is held throughout the sitting pose.
+    player.seat=undefined;
+    current=interaction(player);
+    prompt();
+    camera(0);
+  }
+
+  function activate() {
+    stop();
+    if (player.seat) return stand();
+    if (!current) return;
+    if ('kind' in current) {
+      player.seat=current;
+      prompt();
+      camera(0);
+    } else talk(current);
   }
 
   function keydown(event: KeyboardEvent) {
@@ -117,13 +144,13 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
     if (event.code in directions) {
       event.preventDefault();
       path = [];
-      guest = undefined;
+      stand();
+      destination = undefined;
       held.add(event.code);
     }
     if (event.code === 'KeyE' && current && !event.repeat) {
       event.preventDefault();
-      stop();
-      talk(current);
+      activate();
     }
   }
 
@@ -137,12 +164,11 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
     const x = (event.clientX - rect.left) * width / rect.width;
     const y = (event.clientY - rect.top) * height / rect.height;
     stop();
-    guest = guestAt(x, y);
-    if (guest && guest === current) {
-      talk(guest);
-      return;
-    }
-    path = route(player, guest?.approach ?? { x, y });
+    if (player.seat && Math.abs(x-player.seat.x)<34 && y>player.seat.y-89 && y<player.seat.y+27) return stand();
+    stand();
+    destination = targetAt(x,y);
+    if (destination && destination === current) return activate();
+    path = route(player, destination?.approach ?? { x, y });
   }
 
   function tick(now: number) {
@@ -181,19 +207,18 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
       player.stride += Math.hypot(dx, dy) / 11;
     } else player.stride = 0;
 
-    const next = nearby(player);
+    const next = player.seat ?? interaction(player);
     if (next !== current) {
       current = next;
-      onNear(next);
+      prompt();
     }
-    if (guest && !path.length) {
-      if (current === guest) {
-        player.facing = Math.abs(guest.x - player.x) > 50
-          ? (guest.x < player.x ? 'left' : 'right') : (guest.y < player.y ? 'up' : 'down');
-        player.stride = 0;
-        talk(guest);
+    if (destination && !path.length) {
+      if (current === destination) {
+        player.facing = Math.abs(destination.x - player.x) > 50
+          ? (destination.x < player.x ? 'left' : 'right') : (destination.y < player.y ? 'up' : 'down');
+        activate();
       }
-      guest = undefined;
+      destination = undefined;
     }
     if (dx || dy || zoom !== (player.follow ? 1.4 : 1)) camera(dt);
     draw(ctx, player, reduced ? 0 : now / 1000, path.at(-1));

@@ -66,6 +66,29 @@
 /* Independent translate/rotate keep the sprite's original centring and mirroring. */
 .first-board .p1 { --away: -1; }
 .first-board .p2 { --away: 1; }
+@media (prefers-reduced-motion:no-preference) {
+  .figure .rival-breath { animation: rival-breath 3.4s steps(1) -.8s infinite }
+  .figure .rival-eyes { transform-origin:17px 13px; animation: blink 4.6s steps(1) -.6s infinite }
+  .figure .rival-bow { transform-origin:12px 19px; animation: lower-head 4s steps(3) infinite }
+  .first-board[data-phase=opponent][data-playback=flight] .rival-grip {
+    transform-origin:30px 29px; animation: lift-cue var(--flight) steps(3) both;
+  }
+  .first-board[data-phase=player][data-playback=flight] .figure.p1,
+  .first-board[data-phase=opponent][data-playback=flight] .figure.p2 {
+    transform-origin:50% 94%;
+    animation: step-in var(--flight) steps(4) both;
+  }
+  .first-board[data-paused=true] .figure * { animation-play-state:paused }
+}
+@keyframes rival-breath { 52% { transform:translateY(-1px) } }
+@keyframes blink { 86% { transform:scaleY(.33) } 89% { transform:none } }
+@keyframes lower-head { 48%,64% { transform:rotate(5deg) translateY(1px) } }
+@keyframes lift-cue { 55%,85% { transform:rotate(11deg) } }
+@keyframes step-in {
+  0% { translate:0; rotate:0deg }
+  28% { translate:calc(4px * var(--away)) 2px; rotate:calc(2deg * var(--away)) }
+  72%,100% { translate:calc(-13px * var(--away)) -3px; rotate:calc(-4deg * var(--away)) }
+}
 .first-board .figure.hit {
   transform-origin: 50% 95%;
   animation: recoil 365ms steps(3,end) both;

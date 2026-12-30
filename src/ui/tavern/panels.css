@@ -1,0 +1,22 @@
+/* One nine-slice frame for native dialogs, the canvas HUD and film menus.
+   Clip the panel background as well, leaving actual transparent pixel steps. */
+:is(.night dialog, .night .night-panel, .film .film-saves, .night .night-guide,
+  .first-board .shot-panel, .first-board .star-rise, .match-table .table-notice) {
+  border:8px solid transparent;
+  border-image:url('./frame.svg') 21 / 21px stretch;
+  border-radius:0;
+  outline:none;
+  clip-path:polygon(12px 0,calc(100% - 12px) 0,calc(100% - 12px) 4px,calc(100% - 8px) 4px,
+    calc(100% - 8px) 8px,calc(100% - 4px) 8px,calc(100% - 4px) 12px,100% 12px,
+    100% calc(100% - 12px),calc(100% - 4px) calc(100% - 12px),calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 8px),calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 12px) calc(100% - 4px),calc(100% - 12px) 100%,12px 100%,12px calc(100% - 4px),
+    8px calc(100% - 4px),8px calc(100% - 8px),4px calc(100% - 8px),4px calc(100% - 12px),
+    0 calc(100% - 12px),0 12px,4px 12px,4px 8px,8px 8px,8px 4px,12px 4px);
+}
+.first-board .shot-panel, .first-board .star-rise {
+  background-color:#0b131ef5;
+  padding:24px 45px;
+}
+.first-board .shot-panel { width:920px; left:340px }
+.night dialog, .film .film-saves { scrollbar-color:#a87644 #101624 }

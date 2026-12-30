@@ -1,22 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Film, StartMenu } from './Film';
 import { loadProgress, saveGame, type Save } from './saves';
-import { useTavernMusic } from './matchAudio';
+import { SoundSettings, useSound, useTavernMusic } from './matchAudio';
 import { Shop, type SlotPicker } from './Equipment';
 import { ClubRoom, type RoomTab } from './ClubRoom';
 import { OwnerDesk, type OwnerTab } from './OwnerDesk';
 import { Battle } from './Battle';
 import { Match } from './Match';
 import { FirstMatch } from './FirstMatch';
-import { startScene } from './scene';
+import { startScene, type HallPrompt } from './scene';
 import type { Player } from './sprites';
 import { entrance, height, owner, width, type Resident } from './world';
 import './tavern.css';
 import './landscape.css';
+import './panels.css';
 
 type Screen = 'osullivan' | 'ding' | RoomTab | OwnerTab | 'locker-shop' | 'battle' | 'hall' | 'shop' | 'match' | 'selby' | 'higgins' | 'wuyize' | 'williams' | 'zhao' | 'trump' | Resident;
 
 export function Tavern() {
+  const [muted,setMuted] = useState(false);
+  return <SoundSettings value={{muted,toggle:()=>setMuted(value=>!value)}}>
+    <Game/>
+  </SoundSettings>;
+}
+
+function Game() {
   const [game, setGame] = useState<Save>();
   const [intro, setIntro] = useState(true);
   const [ending, setEnding] = useState(false);
@@ -26,17 +34,22 @@ export function Tavern() {
     setEnding(false);
     setGame(undefined);
   }
-  if (ending) return <Film ending proceed={exit} />;
+  if (ending) return <Film key="ending" ending proceed={game ? exit : ()=>setEnding(false)} />;
   if (!game) return <Film menu={!intro} proceed={() => setIntro(false)}>
-    <StartMenu start={setGame} />
+    <StartMenu start={setGame} replay={()=>setEnding(true)} />
   </Film>;
   return <Session game={game} title={() => setGame(undefined)} ending={() => setEnding(true)} />;
 }
 
 function Session({ game, title, ending }: { game: Save; title: () => void; ending: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const sound = useSound();
   const player = useRef<Player>({ ...entrance, facing: 'right', stride: 0 });
-  const [near, setNear] = useState<Resident>();
+  const [prompt, setNear] = useState<HallPrompt>();
+  const near = prompt?.target;
+  const seat = near && 'kind' in near;
+  const action = !near ? '交谈或坐下' : seat ? (prompt?.seated ? '起身' : '坐下') : '与 ' + near.name + ' 对话';
+  const promptOffset=seat ? (prompt?.seated?134:82) : near?.destination ? 119 : 151;
   const [screen, setScreen] = useState<Screen>('hall');
   const visits = useRef(new Map<Resident, number>());
   const [line, setLine] = useState('');
@@ -103,27 +116,29 @@ function Session({ game, title, ending }: { game: Save; title: () => void; endin
       ) : (
         <div className="night-frame">
           <div className="night-room">
-            <canvas ref={canvas} width={width} height={height} aria-label="北谢菲尔德酒馆大厅，W A D S 分别向上、左、右、下移动，靠近后按 E 对话，也可直接点选人物" />
-            {hall && <button className="owner-sign" aria-label="与老板 Frank Mercer 对话，升级属性或删除行动卡"
-              onClick={()=>talk(owner)} style={{left:owner.x/width*100+'%',top:(owner.y-119)/height*100+'%'}}>
-              {near===owner && <kbd>E</kbd>} 老板
-            </button>}
-            {hall && near && near!==owner && <button className="night-prompt" onClick={() => talk(near)}
-              aria-label={'与 ' + near.name + ' 对话'}
-              style={{ left: (near.x / width * 100) + '%', top: ((near.y - (near.destination ? 119 : 151)) / height * 100) + '%' }}>
-              E
+            <canvas ref={canvas} width={width} height={height} aria-label="北谢菲尔德酒馆大厅，W A D S 移动，靠近按 E 对话、坐下或起身，也可点选人物或空座" />
+            {hall && prompt && near && near!==owner && <button
+              className={'night-prompt'+(seat?' seat-prompt':'')} onClick={prompt.activate} aria-label={action}
+              style={{ left: (near.x / width * 100) + '%', top: ((near.y-promptOffset) / height * 100) + '%' }}>
+              E{seat && ' '+action}
             </button>}
           </div>
+          {hall && <aside className="night-guide" aria-label="大厅提示">
+            <p>※与老板对话，进行属性提升</p>
+            <p>※与装备师对话，进行装备购买和置换</p>
+            <p>※与酒保对话，进入对局</p>
+          </aside>}
           <section className="night-bar" aria-label="大厅状态">
             <h1>午夜 <b>147</b> <small>北谢菲尔德</small></h1>
             <div className="night-help" aria-live="polite">
               <span><kbd>W</kbd> <kbd>A</kbd> <kbd>D</kbd> <kbd>S</kbd> 移动</span>
-              <span><kbd>E</kbd> {near ? '与 ' + near.name + ' 对话' : '靠近交谈'}</span>
+              <span><kbd>E</kbd> {action}</span>
               <span className="night-touch">点地面移动 · 点人物交谈</span>
             </div>
             {hall && <nav aria-label="备战" className="hall-tools">
               <button onClick={() => setScreen('locker')}><kbd>B</kbd> 装备</button>
               <button onClick={() => setScreen('book')}><kbd>C</kbd> 牌册</button>
+              <button onClick={sound.toggle}>{sound.muted?'开启声音':'静音'}</button>
               <button onClick={title}><kbd>Esc</kbd> 主菜单</button>
             </nav>}
             <div className="night-wallet"><time>23:00</time> <span aria-label="金币">◆ {String(wallet.coins).padStart(3, '0')}</span></div>

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import { soundManager } from '../../audio/soundManager';
 import type { StageOne } from '../../core/stageOne';
 
 // Original event IDs, variant 01 from 午夜147_音效与配乐. The three lines use VOICE_MANIFEST.
 const levels = {
+  'player.sigh': .93,
   mark_selby_pre_match:.98, mark_selby_win:.98, mark_selby_loss:.98,
   ding_junhui_pre_match:.98, ding_junhui_win:.98, ding_junhui_loss:.98,
   ronnie_osullivan_pre_match:.98, ronnie_osullivan_loss:.98, ronnie_osullivan_win:.98,
@@ -118,15 +119,15 @@ function createMix(ctx:AudioContext) {
   };
 }
 
-const muteKey = 'midnight147.firstMatch.muted';
-export function readMuted() {
-  try { return localStorage.getItem(muteKey)==='1' || soundManager.isMuted(); }
-  catch { return soundManager.isMuted(); }
-}
+// One setting for this launch, including both films. Pausing a match never
+// changes the player's choice, and a new launch always starts with sound.
+export const SoundSettings = createContext({muted:false, toggle:()=>{}});
+export const useSound = ()=>useContext(SoundSettings);
 
 export function useTavernMusic(active:boolean) {
+  const {muted} = useSound();
   useEffect(()=>{
-    if (!active || readMuted()) return;
+    if (!active || muted) return;
     const music = new Audio(urls['./matchSounds/music.club.ogg']);
     music.loop = true;
     music.volume = .19;
@@ -139,33 +140,28 @@ export function useTavernMusic(active:boolean) {
       retry.abort();
       music.pause();
     };
-  },[active]);
+  },[active, muted]);
 }
 
 export function useMatchAudio(phase:StageOne['phase'], scene:boolean, paused:boolean,sunrise=false) {
   const mixer = useRef<ReturnType<typeof createMix> | null>(null);
-  const [muted,setMuted] = useState(readMuted);
+  const {muted,toggle} = useSound();
   const reward = phase==='won' && !scene;
   useLayoutEffect(()=>{
     if (reward) return;
-    const previous = soundManager.isMuted();
     try { mixer.current = createMix(new AudioContext()); }
     catch { /* Captions and timed transitions also work without Web Audio. */ }
     return ()=>{
-      soundManager.setMuted(previous);
       mixer.current?.dispose();
       mixer.current = null;
     };
   },[reward]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if (reward) return;
     soundManager.setMuted(muted || paused);
     mixer.current?.mix(scene,phase,muted,paused,sunrise);
+    return ()=>soundManager.setMuted(muted);
   },[phase,scene,muted,paused,reward,sunrise]);
   const play = useCallback<PlayCue>((...args)=>mixer.current?.play(...args) ?? (()=>{}),[]);
-  function toggle() {
-    setMuted(!muted);
-    try { localStorage.setItem(muteKey,muted?'0':'1'); } catch { /* Session only. */ }
-  }
   return {muted,toggle,play};
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { readMuted } from './matchAudio';
+import { useSound } from './matchAudio';
+import { Credits } from './Credits';
 import { fullClearSummary, listSaves, newFullClearSave, newSave, type Save } from './saves';
 import { levels } from './levels';
 import introUrl from './MIDNIGHT147_Break-Off.mp4';
@@ -16,7 +17,7 @@ type FilmProps = { ending?: boolean; menu?: boolean; proceed: () => void; childr
 export function Film({ ending, menu, proceed, children }: FilmProps) {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState(false);
-  const [muted, setMuted] = useState(readMuted);
+  const {muted, toggle} = useSound();
   const [failed, setFailed] = useState(false);
   const [blocked, setBlocked] = useState(false);
 
@@ -53,13 +54,9 @@ export function Film({ ending, menu, proceed, children }: FilmProps) {
         // React cleanup and the skip button can both cancel a pending play().
         if (disposed || !(error instanceof DOMException) || error.name === 'AbortError') return;
         if (error.name !== 'NotAllowedError') return setFailed(true);
-        if (player.muted) {
-          setBlocked(true);
-        } else {
-          player.muted = true;
-          setMuted(true);
-          await play();
-        }
+        // Browsers may require a user gesture. Keep the first frame and
+        // soundtrack together until the player chooses to start or mute.
+        setBlocked(true);
       }
     }
     player.addEventListener('playing', monitor);
@@ -73,10 +70,9 @@ export function Film({ ending, menu, proceed, children }: FilmProps) {
   }, [ending, menu]);
 
   const prompt = ready || failed;
-  function resume() {
+  function resume(silent = muted) {
     const player = video.current!;
-    player.muted = readMuted();
-    setMuted(player.muted);
+    player.muted = silent;
     setBlocked(false);
     void player.play().catch(error => {
       if (error.name !== 'AbortError') setFailed(true);
@@ -86,6 +82,7 @@ export function Film({ ending, menu, proceed, children }: FilmProps) {
     if (menu) return;
     function key(event: KeyboardEvent) {
       if (event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!prompt && event.target instanceof HTMLButtonElement && ['Enter',' '].includes(event.key)) return;
       if (prompt) {
         event.preventDefault();
         proceed();
@@ -99,25 +96,29 @@ export function Film({ ending, menu, proceed, children }: FilmProps) {
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [prompt, menu, ending, proceed, blocked]);
+  }, [prompt, menu, ending, proceed, blocked, muted]);
 
   return <main className="film" aria-label={ending ? '未竟之局' : '午夜 147'}>
     <video ref={video} src={ending ? endingUrl : introUrl} playsInline muted={muted}
       onError={() => setFailed(true)} onEnded={() => ending ? setReady(true) : holdTitle()} />
     {failed && !ending && <h1>MIDNIGHT 147</h1>}
+    {ending && prompt && <Credits/>}
     {menu ? children : prompt ?
       <button className={'film-prompt' + (ending ? ' film-exit' : '')} onClick={proceed}>
         <span>{ending ? '按任意键退出' : '按任意键继续'}</span>
       </button> : blocked ?
-      <button className="film-prompt" onClick={resume}><span>按任意键播放{ending ? '片尾' : '片头'}</span></button> :
-      <div className="film-tools">
-        <button onClick={() => setMuted(!muted)}>{muted ? '开启声音' : '静音'}</button>
-        {!ending && <button onClick={holdTitle}>跳过片头</button>}
-      </div>}
+      <button className="film-prompt" onClick={()=>resume()}><span>按任意键播放{ending ? '片尾' : '片头'}</span></button> : null}
+    <div className={'film-tools'+(ending && prompt?' credits-tools':'')}>
+      <button onClick={() => {
+        toggle();
+        if (blocked && !prompt && !menu) resume(!muted);
+      }}>{muted ? '开启声音' : '静音'}</button>
+      {!ending && !menu && !prompt && <button onClick={holdTitle}>跳过片头</button>}
+    </div>
   </main>;
 }
 
-export function StartMenu({ start }: { start: (save: Save) => void }) {
+export function StartMenu({ start, replay }: { start: (save: Save) => void; replay:()=>void }) {
   const [saves] = useState(listSaves);
   const [choosing, setChoosing] = useState(false);
   const recent = saves[0];
@@ -148,6 +149,7 @@ export function StartMenu({ start }: { start: (save: Save) => void }) {
       <button disabled={!recent} autoFocus={!!recent} onClick={() => start(recent)}>继续游戏</button>
       <button onClick={() => setChoosing(true)}>读取存档</button>
       <button autoFocus={!recent} onClick={() => start(newSave())}>新游戏</button>
+      {saves.some(save=>save.cleared.has('ding')) && <button onClick={replay}>重看片尾</button>}
     </div>}
   </nav>;
 }

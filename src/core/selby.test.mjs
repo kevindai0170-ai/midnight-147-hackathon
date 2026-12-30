@@ -9,6 +9,8 @@ import { watchIntent } from './selby.ts';
 import { readProgress, opponent, unlockCondition } from '../ui/tavern/levels.ts';
 const hooks=registerHooks({resolve(p,c,next){return next(p.startsWith('.')&&!/\.\w+$/.test(p)?p+'.ts':p,c)}});
 const {FinishShot}=await import('../ui/tavern/finishShot.ts');
+const {chooseRack,rackCount}=await import('../ui/tavern/selbyRack.ts');
+const {PLAY_AREA,POCKETS}=await import('../table/physics/constants.ts');
 hooks.deregister();
 
 function start(){
@@ -30,11 +32,12 @@ function fire(m,steps){
   const next=act(m,result);
   assert.equal(act(next,result),next);
   if (next.shot?.mode==='selby_escape') {
-    const replay=shot.defense();
-    replay(550);
-    replay(1900);
+    // The cut hides a direct switch to the playable layout.
     const target=new FinishShot(next.shot);
-    for(const b of shot.world.balls){
+    assert.equal(target.guide(true).hitBallColor,m.attempts===1?'brown':'yellow');
+    const initial=new FinishShot(m.shot);
+    for(const b of initial.world.balls){
+      if(b.color==='cue') continue;
       const t=target.world.balls.find(o=>o.id===b.id);
       assert.ok(Math.hypot(t.x-b.x,t.y-b.y)<1e-6);
     }
@@ -105,7 +108,7 @@ test('守夜 · 三套超分合法入袋、两套一库解球、过期和直杀'
     assert.equal(m.duel.ap,0);
     assert.equal(fire(m,steps).phase,'won');
     const escape=fire(m,0);
-    const next=fire(escape,i===0?-739:894);
+    const next=fire(escape,[-739,894,803][i]);
     if(i===2){
       assert.equal(next.phase,'forced');
       assert.equal(act(next,'advance').phase,'lost');
@@ -130,6 +133,63 @@ test('守夜 · 犯规罚分、解球失败恢复、濒死判负',()=>{
   assert.equal(fire(miss,0).phase,'lost');
   m.duel.hp=4;
   assert.equal(fire(m,200).phase,'lost');
+});
+
+test('守夜 · 随机球型都能进指定袋、合法失手、一库解红与判罚，重试换组',()=>{
+  // Fine-key offsets are test inputs only. The referee and actual pocket
+  // callbacks verify each route, including the yellow after the third miss.
+  const paths=[
+    [[19,-739],[-36,894],[-26,803]],
+    [[26,-753],[-45,1158],[-27,964]],
+    [[43,-806],[-29,700],[-21,606]],
+  ];
+  assert.equal(paths.length,rackCount);
+  const positions=new Set();
+  for (const [v,group] of paths.entries()) {
+    const pick=chooseRack(v);
+    assert.ok(pick!==v && pick>=0 && pick<rackCount);
+    for (const [index,[pot,escape]] of group.entries()) {
+      const m=over(index+1);
+      const shot=new FinishShot(m.shot,v);
+      const red=shot.world.balls.find(b=>b.isTarget);
+      positions.add([red.x,red.y].join());
+      let pocket;
+      shot.turn(pot,true);
+      shot.strike();
+      const win=shot.advance(4000,{onPocket(x,y,color){
+        if (color==='red') pocket=POCKETS.find(p=>p.x===x && p.y===y)?.id;
+      }});
+      assert.equal(pocket,index?'BR':'TR');
+      assert.equal(act(m,win).phase,'won');
+      const miss=new FinishShot(m.shot,v);
+      miss.strike();
+      const r=miss.advance(4000);
+      assert.equal(r.foul||r.potted,false);
+      const next=act(m,r);
+      const defense=new FinishShot(next.shot,v);
+      assert.equal(defense.guide(true).hitBallColor,index?'yellow':'brown');
+      const before=new FinishShot(m.shot,v).world.balls;
+      for (const b of defense.world.balls.filter(ball=>ball.color!=='cue')) {
+        const initial=before.find(o=>o.id===b.id);
+        assert.deepEqual([b.x,b.y],[initial.x,initial.y]);
+      }
+      defense.strike();
+      assert.ok(defense.advance(4000).foul);
+      const bank=new FinishShot(next.shot,v);
+      bank.turn(escape,true);
+      assert.equal(bank.guide(true).bounceHitIsTarget,true);
+      bank.strike();
+      const rails=[];
+      const result=bank.advance(4000,{onRailHit(x,y){
+        if (bank.world.firstHitBall===null) rails.push(y);
+      }});
+      assert.equal(rails.length,1);
+      assert.ok(index ? rails[0]>PLAY_AREA.bottom-12 : rails[0]<PLAY_AREA.top+12);
+      assert.ok(result.escaped && !result.foul);
+      assert.equal(act(next,result).phase,index===2?'forced':'player');
+    }
+  }
+  assert.equal(positions.size,3*rackCount);
 });
 test('守夜 · 牌册奖励和终局双前置',()=>{
   const ids=['williams','zhao','wuyize','selby'];

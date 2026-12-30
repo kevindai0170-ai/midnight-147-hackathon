@@ -307,6 +307,44 @@
   cursor: ew-resize;
 }
 .shot-stage[data-rolling=true] .finish-bed { cursor: default; }
+.final-shot:has(.selby-cut) { z-index:3 }
+.first-board:has(.selby-cut) header nav { z-index:4 }
+.first-board .table-surface .selby-cut {
+  position:absolute;
+  inset:0;
+  z-index:4;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:104px;
+  color:#fff0d8;
+  background:
+    linear-gradient(#02050b 10%,transparent 10% 90%,#02050b 90%),
+    radial-gradient(ellipse at 31% 48%,#13534594,transparent 48%),
+    radial-gradient(ellipse at 75% 25%,#e2b8571e,transparent 42%),#060d18;
+  border:0;
+  box-shadow:none;
+  text-align:left;
+  font:400 32px/1.85 "Microsoft YaHei",sans-serif;
+}
+.selby-cut img {
+  height:435px;
+  image-rendering:pixelated;
+  filter:drop-shadow(2px 18px 21px #010509bf);
+  animation:watch-close 2680ms ease-out both;
+}
+.selby-cut > span { width:600px; animation:watch-in .36s ease-out both }
+.selby-cut b { color:#e2b857; font-size:21px; letter-spacing:.22em }
+.selby-cut span span { display:block; min-height:4em; margin:18px 0 32px }
+.selby-cut small { color:#a9b9c7; font-size:18px; letter-spacing:.1em }
+.first-board[data-paused=true] .selby-cut > * { animation-play-state:paused }
+@keyframes watch-in { from { opacity:0 } to { opacity:1 } }
+@keyframes watch-close {
+  0% { opacity:0; transform:scale(1.03) }
+  14% { opacity:1 }
+  100% { opacity:1; transform:scale(1.11) }
+}
+@media (prefers-reduced-motion:reduce) { .selby-cut > * { animation:none } }
 .final-shot::after {
   content: '';
   position: absolute;

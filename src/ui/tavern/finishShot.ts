@@ -1,13 +1,14 @@
 import { starLayouts } from '../../data/ding';
 import { fireLayouts } from '../../data/osullivan.ts';
 import type { PhysicsShotRequest, PhysicsShotResult } from '../../shared/types';
-import { BALL_RADIUS, normToWorld, PLAY_AREA, POCKETS, worldToNorm } from '../../table/physics/constants';
+import { BALL_RADIUS, PLAY_AREA, POCKETS, worldToNorm } from '../../table/physics/constants';
 import { computeAimGuide, SnookerPhysicsWorld, type PhysicsCallbacks } from '../../table/physics/engine';
 import { createBallsFromPreset, FIXED_SHOT_PRESETS } from '../../table/presets/shotPresets';
 
 import { corridorShots } from '../../data/higgins';
 import { dawnLayouts } from '../../data/wuyize';
 import { trumpRack } from './trumpRack';
+import { selbyRack } from './selbyRack';
 
 type Point = {x:number; y:number};
 const bearing = (from:Point,to:Point)=>Math.atan2(to.y-from.y,to.x-from.x);
@@ -60,7 +61,7 @@ export class FinishShot {
   angle:number;
   struck = false;
 
-  constructor(request:PhysicsShotRequest) {
+  constructor(request:PhysicsShotRequest,variant=0) {
     const fire=fireLayouts.find((rack,i)=>request.requestId.endsWith('/'+rack.id)
       && i===(request.attemptIndex??0) && request.mode===(i?'finisher_shot':'second_aim_only'));
     const wild=trumpRack(request);
@@ -81,7 +82,7 @@ export class FinishShot {
     this.request = request;
     const dawn=dawnLayouts.find((rack,i)=>request.requestId.endsWith('/'+rack.id)
       && request.stageIndex===2 && request.mode==='finisher_shot' && request.attemptIndex===i+1);
-    const preset = stars?{
+    const preset = watch ? selbyRack(FIXED_SHOT_PRESETS[request.presetId!],n,variant) : stars?{
       ...FIXED_SHOT_PRESETS.stage1_fin_1, pocketAssist:stars.assist,
       cueBallNorm:{x:stars.cue[0],y:stars.cue[1]},redsNorm:[{id:'red_1',x:stars.red[0],y:stars.red[1]}],
       colorOverrides:{pink:{x:stars.gap[0],y:stars.gap[1]-stars.gap[2]},black:{x:stars.gap[0],y:stars.gap[1]+stars.gap[2]}},
@@ -95,28 +96,6 @@ export class FinishShot {
     this.origin = {x,y};
     const red = this.world.balls.find(b=>b.isTarget)!;
     this.angle = openingAngle(this.origin,red,stars?false:wild?request.attemptIndex===1:preset.id==='stage1_fin_1',!!wild);
-  }
-
-  // Only the post-shot staging moves balls. The referee has already settled the shot.
-  defense() {
-    const {presetId,attemptIndex}=this.request;
-    if (!presetId?.startsWith('selby_fin_')) return;
-    const start=this.world.balls.map(b=>({...b}));
-    const fixed=FIXED_SHOT_PRESETS[presetId].fixedCueStopPos!;
-    const stop=normToWorld(fixed.x,fixed.y);
-    const target=createBallsFromPreset(FIXED_SHOT_PRESETS[attemptIndex===1?'selby_escape_1':'selby_escape_2']);
-    return (ms:number)=>{
-      const reset=Math.min(1,ms/550);
-      const roll=Math.max(0,Math.min(1,(ms-800)/950));
-      this.world.balls.forEach((b,i)=>{
-        const end=target.find(t=>t.id===b.id)!;
-        const mid=b.color==='cue'?stop:end;
-        const ease=reset*reset*(3-2*reset);
-        b.potted=false;
-        b.x=start[i].x+(mid.x-start[i].x)*ease+(end.x-mid.x)*roll*(2-roll);
-        b.y=start[i].y+(mid.y-start[i].y)*ease+(end.y-mid.y)*roll*(2-roll);
-      });
-    };
   }
 
   turn(steps:number,fine:boolean) {

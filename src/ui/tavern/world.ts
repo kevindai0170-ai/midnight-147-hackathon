@@ -264,6 +264,41 @@ export const boothRows = [460, 675].flatMap(y => [1036, 1265, 1497].map(x => [x,
 export const booths = [[724, 217], ...boothRows];
 export const snooker = { left: 1084, right: 1498, top: 167, bottom: 352 };
 
+export interface Seat extends Point {
+  facing: 'left' | 'right' | 'up' | 'down';
+  kind: 'stool' | 'chair' | 'bench';
+  approach: Point;
+}
+export type Interaction = Resident | Seat;
+
+// The cushion is the drawing anchor. Only the approach point is walkable.
+// Occupied chairs use the same artwork, but their interaction belongs to the guest.
+const chairs: Seat[] = [
+  {x:183,y:507,approach:{x:181,y:553},facing:'right',kind:'chair'},
+  {x:694,y:395,approach:{x:750,y:390},facing:'left',kind:'chair'},
+  {x:695,y:466,approach:{x:742,y:477},facing:'left',kind:'chair'},
+  {x:461,y:591,approach:{x:464,y:637},facing:'left',kind:'chair'},
+  {x:587,y:620,approach:{x:581,y:570},facing:'down',kind:'chair'},
+  {x:537,y:682,approach:{x:520,y:727},facing:'right',kind:'chair'},
+  {x:638,y:671,approach:{x:689,y:668},facing:'left',kind:'chair'},
+  {x:267,y:715,approach:{x:262,y:666},facing:'right',kind:'chair'},
+  {x:346,y:758,approach:{x:397,y:761},facing:'left',kind:'chair'},
+  {x:605,y:816,approach:{x:552,y:822},facing:'right',kind:'chair'},
+  {x:680,y:763,approach:{x:700,y:719},facing:'left',kind:'chair'},
+];
+export const emptySeats: Seat[] = [
+  ...chairs,
+  ...[113,175,236,297,357,417].map((x):Seat=>({
+    x,y:292,kind:'stool',facing:'up',approach:{x,y:346},
+  })),
+  ...[148,194,240].map((y):Seat=>({
+    x:494,y,kind:'stool',facing:'left',approach:{x:548,y:y+6},
+  })),
+  ...[460,675].map((y):Seat=>({
+    x:1497,y:y-24,kind:'bench',facing:'down',approach:{x:1497,y:y+117},
+  })),
+];
+
 // Group guests once from the same table centres used by the room artwork.
 // Each table keeps its own rhythm. The next guest answers the current speaker.
 const parties = new Map<Resident, Resident[]>();
@@ -287,15 +322,15 @@ export function conversation(guest: Resident, seconds: number) {
 
 // Footprint includes clearance for the player's shoes, with gaps between seats.
 const solids = [
-  [0, 0, 486, 340], [468, 0, 530, 282], // counter and stools
-  [578, 0, 968, 302], // upper booth and jukebox
-  [snooker.left - 20, snooker.top + 18, snooker.right + 55, snooker.bottom],
-  [1564, 0, 1650, 205], [67, 475, 151, 529], // plant and owner
-  [0, 626, 204, 872], [0, 776, 258, 872], // cue rack and workshop
-  ...boothRows.map(([x, y]) => [x - 123, y - 49, x + 123, y + 76]),
-  [672, 843, 770, 900], [903, 843, 998, 900], [1551, 837, 1650, 900],
-  ...roundTables.map(([x, y]) => [x - 53, y + 3, x + 53, y + 61]),
-  ...roundSeats.map(([x, y]) => [x - 36, y - 12, x + 36, y + 27]),
+  [0, 0, 486, 340], [468, 0, 530, 287], // counter and stools
+  [578, 0, 968, 304], // upper booth and jukebox
+  [snooker.left - 23, snooker.top + 12, snooker.right + 60, snooker.bottom + 7],
+  [1564, 0, 1650, 205], [67, 475, 151, 535], // plant and owner
+  [0, 609, 204, 872], [0, 776, 264, 872], // cue rack and workshop
+  ...boothRows.map(([x, y]) => [x - 125, y - 67, x + 125, y + 83]),
+  [672, 838, 777, 900], [894, 838, 998, 900], [1551, 830, 1650, 900],
+  ...roundTables.map(([x, y]) => [x - 53, y - 4, x + 53, y + 68]),
+  ...roundSeats.map(([x, y]) => [x - 37, y - 21, x + 37, y + 34]),
 ];
 
 export function walkable(x: number, y: number) {
@@ -335,6 +370,30 @@ export function nearby(p: Point) {
   return best;
 }
 
+export function targetAt(x:number,y:number):Interaction|undefined {
+  const seat=emptySeats.find(s=>Math.abs(s.x-x)<=22 && y>=s.y-18 && y<=s.y+23);
+  const npc=guestAt(x,y);
+  if (!npc || !seat) return seat ?? npc;
+  // A patron's face can overlap the next chair in the isometric artwork.
+  return Math.hypot(x-npc.x,y-npc.y+51)<=Math.hypot(x-seat.x,y-seat.y) ? npc : seat;
+}
+
+export function interaction(p:Point):Interaction|undefined {
+  const npc=nearby(p);
+  let target:Interaction|undefined=npc;
+  let closest=npc ? Math.hypot(npc.approach.x-p.x,npc.approach.y-p.y) : Infinity;
+  if (npc && !npc.destination) closest=Math.min(closest,Math.hypot(npc.x-p.x,npc.y-p.y));
+  for (const seat of emptySeats) {
+    const d=Math.hypot(p.x-seat.approach.x,p.y-seat.approach.y);
+    const distance=seat.kind==='chair'?Math.min(d+16,Math.hypot(p.x-seat.x,p.y-seat.y)):d;
+    if (distance<closest && distance<=(seat.kind==='stool'?32:68)) {
+      target=seat;
+      closest=distance;
+    }
+  }
+  return target;
+}
+
 // Breadth-first search only on pointer commands. Keyboard movement is continuous.
 export function route(from: Point, to: Point): Point[] {
   const unit = 8;
@@ -360,6 +419,8 @@ export function route(from: Point, to: Point): Point[] {
         const next = index(x + dx, y + dy);
         if (previous.has(next) || !walkable(x + dx, y + dy)) continue;
         if (dx && dy && (!walkable(x + dx, y) || !walkable(x, y + dy))) continue;
+        // The first grid point can be rounded across a furniture corner.
+        if (current===start && (!walkable(from.x,y+dy) || !walkable(x+dx,from.y))) continue;
         previous.set(next, current);
         queue.push(next);
       }

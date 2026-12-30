@@ -181,6 +181,19 @@ const trouser = [
   '.######',
 ];
 
+const bentLeg = [
+  '###########....',
+  '#uuuuuuuuu##...',
+  '#tttttttttu#...',
+  '#########tt#...',
+  '........#tt#...',
+  '........#tt#...',
+  '........#tt#...',
+  '........#tt###.',
+  '........#vvvvv#',
+  '........#######',
+];
+
 // Match pose. The shaft goes behind the curled fingers, on the same pixel grid
 // as the bent sleeve, so the grip stays connected during knockback.
 const uprightCue = [
@@ -208,7 +221,7 @@ const cueArm = [
 const frames = new Map<string, HTMLCanvasElement>();
 
 // Paint each pose once on an integer grid. The leftward walk mirrors the right.
-function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink: boolean) {
+function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink: boolean, seated=false, lift=0, ready=false) {
   const canvas = document.createElement('canvas');
   canvas.width = view === 'match' ? 36 : 32;
   canvas.height = 46;
@@ -216,7 +229,7 @@ function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink
   ctx.translate(16, 0);
   const side = view === 'right' || view === 'match';
   const back = view === 'up';
-  const top = 2 - Number(Math.abs(step) === 2);
+  const top = 2 - Number(Math.abs(step) === 2) - lift;
 
   function paint(rows: string[], x: number, y: number, swing = 0, flip = false) {
     rows.forEach((row, j) => {
@@ -230,24 +243,30 @@ function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink
     });
   }
 
-  ctx.fillStyle = '#100e1770';
-  ctx.fillRect(-10, 43, 20, 2);
-  for (const sign of [-1, 1]) {
+  if (!seated) {
+    ctx.fillStyle = '#100e1770';
+    ctx.fillRect(-10, 43, 20, 2);
+  }
+  if (seated && side) {
+    paint(bentLeg,1,31);
+    paint(bentLeg,-4,33);
+  } else for (const sign of [-1, 1]) {
     const x = sign * (side ? 3 + Math.abs(step) : 4);
     paint(trouser, x - 3, 33 + Math.min(0, sign * step), 0, !side && sign < 0);
   }
   const arm = (sign: number) => {
     const x = side ? sign * 4 - 3 : sign * 9 - 3;
     const lift = side ? Math.abs(step) : Math.max(0, sign * step);
-    paint(sleeve, x, top + 20 - lift, side ? sign * step * 2 : 0, sign > 0);
+    paint(sleeve, x, top + 20 - lift, side ? (seated ? 7 : sign * step * 2) : 0, sign > 0);
   };
   if (side) arm(1);
   const coat = side ? sideCoat : back ? backCoat : frontCoat;
   paint(coat.slice(0, 14), -10, top + 17);
-  paint(coat.slice(14), -10, top + 31, side ? -Math.abs(step) : Math.sign(step));
+  paint(coat.slice(14,seated?16:20), -10, top + 31, side ? -Math.abs(step) : Math.sign(step));
   if (!side) arm(1);
   if (view === 'match') {
-    paint(uprightCue, 13, 1);
+    // Pivot around the hand. The butt stays clear of the front shoe.
+    paint(uprightCue, ready?16:13, 1-lift, ready?-5:0);
     paint(cueArm, -6, top + 20);
   } else arm(-1);
 
@@ -265,7 +284,28 @@ function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink
 }
 
 export function paintStandingPlayer(canvas: HTMLCanvasElement | null) {
-  if (canvas) canvas.getContext('2d')?.drawImage(buildFrame('match',0,false),0,0);
+  if (!canvas) return;
+  const ctx=canvas.getContext('2d')!;
+  const board=canvas.closest<HTMLElement>('.first-board')!;
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  let tick=0, last='';
+  function update() {
+    if (board.dataset.paused==='true') return;
+    const lift=!reduced.matches && tick%30>=16 ? 1 : 0;
+    const blink=!reduced.matches && tick%43===37;
+    const ready=!reduced.matches && board.dataset.phase==='player' && board.dataset.playback==='flight';
+    tick++;
+    const key='match/'+lift+'/'+blink+'/'+ready;
+    if (last===key) return;
+    last=key;
+    const frame=frames.get(key) ?? buildFrame('match',0,blink,false,lift,ready);
+    frames.set(key,frame);
+    ctx.clearRect(0,0,36,46);
+    ctx.drawImage(frame,0,0);
+  }
+  update();
+  const interval=window.setInterval(update,100);
+  return ()=>window.clearInterval(interval);
 }
 
 export function traveller(ctx: CanvasRenderingContext2D, actor: Player, time: number) {
@@ -273,13 +313,13 @@ export function traveller(ctx: CanvasRenderingContext2D, actor: Player, time: nu
   const view = facing === 'left' ? 'right' : facing;
   const step = Math.round(2 * Math.sin(actor.stride));
   const blink = view !== 'up' && time % 4.1 > 3.96;
-  const key = view + '/' + step + '/' + blink;
+  const key = view + '/' + step + '/' + blink + '/' + !!actor.seat;
   let frame = frames.get(key);
   if (!frame) {
-    frame = buildFrame(view, step, blink);
+    frame = buildFrame(view, step, blink, !!actor.seat);
     frames.set(key, frame);
   }
   if (facing === 'left') ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(frame, -40, -110, 80, 115);
+  ctx.drawImage(frame, -40, actor.seat ? -108 : -110, 80, 115);
 }

@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/ui/tavern/tavern.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
+import { booths, boothRows, conversation, emptySeats, interaction, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, targetAt, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 import { levels, missingOpponents, opponent, progressKey, readProgress, unlockCondition } from './levels.ts';
 import { deckEntries, opponentAP, opponentPlans } from './opponentDecks.ts';
@@ -134,6 +134,36 @@ test('入口和球桌边不会误触对话，家具不能穿过', () => {
   for (const [x, y] of [[330, 280], [1290, 260], [905, 245], [1516, 323], [180, 785]]) {
     assert.equal(walkable(x, y), false);
   }
+});
+
+test('吧凳、圆桌椅与空卡座均可到达，点击和 E 指向同一张空座或同一位客人',()=>{
+  assert.deepEqual(['stool','chair','bench'].map(k=>emptySeats.filter(s=>s.kind===k).length),[9,11,2]);
+  assert.equal(interaction(entrance),undefined);
+  let start=entrance;
+  for (const target of [...emptySeats,...residents]) {
+    const seat='kind' in target;
+    const label=seat?target.kind+' '+target.x+','+target.y:target.name;
+    if (seat) assert.equal(walkable(target.x,target.y),false,label);
+    assert.equal(targetAt(target.x,target.y-(seat?0:51)),target,label);
+    assert.equal(interaction(target.approach),target,label);
+    for (const next of route(start,target.approach)) {
+      for (let step=1;step<=8;step++) {
+        assert.ok(walkable(start.x+(next.x-start.x)*step/8,start.y+(next.y-start.y)*step/8),label);
+      }
+      start=next;
+    }
+    assert.equal(interaction(start),target,label);
+  }
+});
+
+test('走廊保持通畅，沙发靠背、桌脚、台球杆和柜台边缘阻挡脚步',()=>{
+  for (const [x,y] of boothRows) {
+    for (const dx of [-98,0,98]) for (const dy of [-63,78]) assert.equal(walkable(x+dx,y+dy),false);
+  }
+  for (const [x,y] of [[1090,183],[1540,311],[1290,354],[492,244],[154,622],[587,600],[305,785]]) {
+    assert.equal(walkable(x,y),false);
+  }
+  for(let x=1000;x<1550;x+=3) assert.equal(walkable(x,160),true);
 });
 
 test('右侧卡座两排三列，圆桌错落，中央与排间通道畅通', () => {
