@@ -99,6 +99,7 @@ export class SnookerTable3D {
   private ballMaterials = new Map<BallColor | 'cue', THREE.MeshStandardMaterial>();
 
   private cueGroup = new THREE.Group();
+  private lampFixturesGroup = new THREE.Group();
   private strikeAnimMs = 0;
 
   // 3D 瞄准辅助线组
@@ -603,6 +604,9 @@ export class SnookerTable3D {
 
     this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
     this.camera.lookAt(this.camLookAt);
+
+    // 高空顶视/斜俯视时自动隐藏顶部吊灯实体模型（保留聚光灯照明），彻底避免遮挡球台
+    this.lampFixturesGroup.visible = this.camPos.y < 3.2;
   }
 
   private buildLighting(): void {
@@ -646,8 +650,9 @@ export class SnookerTable3D {
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), bulbMat);
       bulb.position.y = -0.04;
       lampGroup.add(shade, cap, rod, bulb);
-      this.scene.add(lampGroup);
+      this.lampFixturesGroup.add(lampGroup);
     }
+    this.scene.add(this.lampFixturesGroup);
 
     // 侧面冷青色霓虹窗补光（契合雨夜窗外红青霓虹视觉）
     const rimCyan = new THREE.DirectionalLight('#38BDF8', 0.35);
