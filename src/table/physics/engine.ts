@@ -56,6 +56,9 @@ export interface ShotOutcomeSummary {
   cueBallFinalY: number;
 }
 
+/** 库边弹性恢复系数（法向速度衰减倍率；物理引擎与瞄准辅助线共用单一真源） */
+export const RAIL_RESTITUTION = 0.82;
+
 export interface AimGuideResult {
   cueStart: { x: number; y: number };
   firstImpact: { x: number; y: number };
@@ -65,6 +68,10 @@ export interface AimGuideResult {
   objectPathEnd?: { x: number; y: number };
   /** 碰库后的一库反弹预测线（主要用于塞尔比解球） */
   cushionBounceEnd?: { x: number; y: number };
+  /** 一库反弹后命中的第一颗球 ID（若未碰球则为 null） */
+  bounceHitBallId?: string | null;
+  /** 一库反弹后是否命中合法目标球 */
+  bounceHitIsTarget?: boolean;
   /** 直线是否被非目标彩球挡住（用于提示“被斯诺克”） */
   isBlockedByNonTarget: boolean;
 }
@@ -196,20 +203,27 @@ export class SnookerPhysicsWorld {
 
         let hitRail = false;
         let railImpact = 0;
+        const minX = PLAY_AREA.left + BALL_RADIUS;
+        const maxX = PLAY_AREA.right - BALL_RADIUS;
+        const minY = PLAY_AREA.top + BALL_RADIUS;
+        const maxY = PLAY_AREA.bottom - BALL_RADIUS;
 
-        if (b.x - BALL_RADIUS < PLAY_AREA.left) {
-          b.x = PLAY_AREA.left + BALL_RADIUS;
+        // 连续子步进精确过界反射（保留越界剩余时间 * RAIL_RESTITUTION，消除高球速碰库偏移）
+        if (b.x < minX) {
+          const over = minX - b.x;
+          b.x = minX + over * RAIL_RESTITUTION;
           railImpact = Math.abs(b.vx);
-          b.vx = Math.abs(b.vx) * 0.82;
+          b.vx = Math.abs(b.vx) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vy += b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
           }
           hitRail = true;
-        } else if (b.x + BALL_RADIUS > PLAY_AREA.right) {
-          b.x = PLAY_AREA.right - BALL_RADIUS;
+        } else if (b.x > maxX) {
+          const over = b.x - maxX;
+          b.x = maxX - over * RAIL_RESTITUTION;
           railImpact = Math.abs(b.vx);
-          b.vx = -Math.abs(b.vx) * 0.82;
+          b.vx = -Math.abs(b.vx) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vy -= b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
@@ -217,19 +231,21 @@ export class SnookerPhysicsWorld {
           hitRail = true;
         }
 
-        if (b.y - BALL_RADIUS < PLAY_AREA.top) {
-          b.y = PLAY_AREA.top + BALL_RADIUS;
+        if (b.y < minY) {
+          const over = minY - b.y;
+          b.y = minY + over * RAIL_RESTITUTION;
           railImpact = Math.max(railImpact, Math.abs(b.vy));
-          b.vy = Math.abs(b.vy) * 0.82;
+          b.vy = Math.abs(b.vy) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vx += b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
           }
           hitRail = true;
-        } else if (b.y + BALL_RADIUS > PLAY_AREA.bottom) {
-          b.y = PLAY_AREA.bottom - BALL_RADIUS;
+        } else if (b.y > maxY) {
+          const over = b.y - maxY;
+          b.y = maxY - over * RAIL_RESTITUTION;
           railImpact = Math.max(railImpact, Math.abs(b.vy));
-          b.vy = -Math.abs(b.vy) * 0.82;
+          b.vy = -Math.abs(b.vy) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vx -= b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
@@ -507,6 +523,8 @@ export function computeAimGuide(
 
   let objectPathEnd: { x: number; y: number } | undefined;
   let cushionBounceEnd: { x: number; y: number } | undefined;
+  let bounceHitBallId: string | null = null;
+  let bounceHitIsTarget = false;
 
   if (hitBall) {
     const odx = hitBall.x - impactX;
@@ -518,38 +536,55 @@ export function computeAimGuide(
       y: hitBall.y + (ody / olen) * previewLen,
     };
   } else if (showOneCushion && railT < maxLength) {
-    // 计算一库反弹路径（帮助塞尔比解球模式）
-    const rdx = hitVerticalRail ? -dx : dx;
-    const rdy = hitVerticalRail ? dy : -dy;
-    const remLen = 460;
-    let bounceT = remLen;
+    // 袋口缺口处不绘制假反弹线（真实物理中白球会直接落袋）
+    const hitsPocketMouth = POCKETS.some(
+      (p) => Math.hypot(impactX - p.x, impactY - p.y) < p.radius * 1.25,
+    );
 
-    // 检查反弹线上是否命中球
-    for (const b of balls) {
-      if (b.color === 'cue' || b.potted) continue;
-      const ocx = b.x - impactX;
-      const ocy = b.y - impactY;
-      const proj = ocx * rdx + ocy * rdy;
-      if (proj <= 0) continue;
-      const perpSq = ocx * ocx + ocy * ocy - proj * proj;
-      if (perpSq >= combinedR * combinedR) continue;
-      const thc = Math.sqrt(combinedR * combinedR - perpSq);
-      const t = proj - thc;
-      if (t > 0 && t < bounceT) {
-        bounceT = t;
+    if (!hitsPocketMouth) {
+      // 严格与 SnookerPhysicsWorld.step() 一致：法向速度 * RAIL_RESTITUTION (0.82)，切向速度不变
+      const rdxRaw = hitVerticalRail ? -dx * RAIL_RESTITUTION : dx;
+      const rdyRaw = hitVerticalRail ? dy : -dy * RAIL_RESTITUTION;
+      const rLen = Math.hypot(rdxRaw, rdyRaw) || 1;
+      const rdx = rdxRaw / rLen;
+      const rdy = rdyRaw / rLen;
+
+      const remLen = 960;
+      let bounceT = remLen;
+
+      // 先裁切到第二条库边
+      if (rdx < -1e-6) bounceT = Math.min(bounceT, (minX - impactX) / rdx);
+      if (rdx > 1e-6) bounceT = Math.min(bounceT, (maxX - impactX) / rdx);
+      if (rdy < -1e-6) bounceT = Math.min(bounceT, (minY - impactY) / rdy);
+      if (rdy > 1e-6) bounceT = Math.min(bounceT, (maxY - impactY) / rdy);
+
+      // 检查一库反弹线上是否命中球（取最近的一颗）
+      let bouncedBall: SimBall | null = null;
+      for (const b of balls) {
+        if (b.color === 'cue' || b.potted) continue;
+        const ocx = b.x - impactX;
+        const ocy = b.y - impactY;
+        const proj = ocx * rdx + ocy * rdy;
+        if (proj <= 0) continue;
+        const perpSq = ocx * ocx + ocy * ocy - proj * proj;
+        if (perpSq >= combinedR * combinedR) continue;
+        const thc = Math.sqrt(combinedR * combinedR - perpSq);
+        const t = proj - thc;
+        if (t > 0 && t < bounceT) {
+          bounceT = t;
+          bouncedBall = b;
+        }
+      }
+
+      const bEndX = impactX + rdx * Math.max(0, bounceT);
+      const bEndY = impactY + rdy * Math.max(0, bounceT);
+      cushionBounceEnd = { x: bEndX, y: bEndY };
+
+      if (bouncedBall) {
+        bounceHitBallId = bouncedBall.id;
+        bounceHitIsTarget = bouncedBall.isTarget;
       }
     }
-
-    // 也裁切到第二条库边
-    if (rdx < -1e-6) bounceT = Math.min(bounceT, (minX - impactX) / rdx);
-    if (rdx > 1e-6) bounceT = Math.min(bounceT, (maxX - impactX) / rdx);
-    if (rdy < -1e-6) bounceT = Math.min(bounceT, (minY - impactY) / rdy);
-    if (rdy > 1e-6) bounceT = Math.min(bounceT, (maxY - impactY) / rdy);
-
-    cushionBounceEnd = {
-      x: impactX + rdx * Math.max(0, bounceT),
-      y: impactY + rdy * Math.max(0, bounceT),
-    };
   }
 
   return {
@@ -559,6 +594,8 @@ export function computeAimGuide(
     hitBallColor: hitBall && hitBall.color !== 'cue' ? hitBall.color : null,
     objectPathEnd,
     cushionBounceEnd,
+    bounceHitBallId,
+    bounceHitIsTarget,
     isBlockedByNonTarget: Boolean(hitBall && !hitBall.isTarget),
   };
 }

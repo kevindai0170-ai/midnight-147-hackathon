@@ -1198,9 +1198,7 @@ export function TableStage({
           activeDZone: dZone,
           showDZoneDebug,
           fixedStopMarker,
-          showSnookerSightLine: Boolean(
-            showAimGuideRef.current && playerShowCue && req?.mode === 'selby_escape',
-          ),
+          showSnookerSightLine: false,
           shakeIntensity: shakeRef.current,
           timeSec: now / 1000,
         },

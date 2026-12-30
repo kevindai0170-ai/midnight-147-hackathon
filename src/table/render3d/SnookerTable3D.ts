@@ -549,6 +549,12 @@ export class SnookerTable3D {
     }
 
     if (g.cushionBounceEnd) {
+      const bounceColor = g.bounceHitBallId
+        ? g.bounceHitIsTarget
+          ? '#34D399'
+          : '#E11D48'
+        : '#E2B857';
+      (this.bounceLine.material as THREE.LineBasicMaterial).color.set(bounceColor);
       this.setLinePoints(
         this.bounceLine,
         ix,
@@ -560,6 +566,15 @@ export class SnookerTable3D {
       );
       this.bounceDiamondMesh.position.set(ix, BALL_R_3D * 1.4, iz);
       this.bounceDiamondMesh.rotation.y = state.timeSec * 2.5;
+      // 若反弹命中球，将幽灵球移到反弹撞击点，让解球落点一目了然
+      if (g.bounceHitBallId) {
+        this.ghostBallMesh.position.set(
+          pxTo3DX(g.cushionBounceEnd.x),
+          BALL_R_3D,
+          pxTo3DZ(g.cushionBounceEnd.y),
+        );
+        (this.ghostBallMesh.material as THREE.MeshBasicMaterial).color.set(bounceColor);
+      }
     }
   }
 
@@ -1177,6 +1192,7 @@ export class SnookerTable3D {
       opacity,
     });
     const line = new THREE.Line(geo, mat);
+    line.frustumCulled = false;
     line.visible = false;
     return line;
   }
