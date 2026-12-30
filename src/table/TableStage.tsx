@@ -188,12 +188,12 @@ export function TableStage({
     };
   }, []);
 
-  // 玩家打进后弹出 3 张半透明卡牌时播放界面展开轻音效
+  // 卡牌浮现时播放实录扇形展牌音效
   const hadOverlayCardsRef = useRef(false);
   useEffect(() => {
     const hasCards = Boolean(overlayCards && overlayCards.length > 0);
     if (hasCards && !hadOverlayCardsRef.current) {
-      soundManager.playSfx('ui.open', 0.7);
+      soundManager.playCardFan();
     }
     hadOverlayCardsRef.current = hasCards;
   }, [overlayCards]);
@@ -1392,9 +1392,18 @@ export function TableStage({
                 <button
                   key={card.instanceId}
                   type="button"
-                  disabled={!card.playable}
+                  aria-disabled={!card.playable}
+                  onMouseEnter={() => {
+                    if (card.playable) {
+                      soundManager.playCardHover();
+                    }
+                  }}
                   onClick={() => {
-                    soundManager.playSfx('ui.confirm', 0.8);
+                    if (!card.playable) {
+                      soundManager.playCardDenied();
+                      return;
+                    }
+                    soundManager.playCardForView(card);
                     onPickOverlayCard?.(card);
                   }}
                   className={`group flex flex-col justify-between rounded-xl border p-3.5 text-left transition duration-200 ${

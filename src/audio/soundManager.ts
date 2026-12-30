@@ -435,10 +435,6 @@ class SnookerSoundManager implements SoundManagerAPI {
 
   /** 不可出牌（AP 不足或当前台面不满足翻袋等条件） */
   playCardDenied(): void {
-    this.playCardDeniedRaw();
-  }
-
-  private playCardDeniedRaw(): void {
     this.playSfx('card.denied', 0.78);
   }
 
