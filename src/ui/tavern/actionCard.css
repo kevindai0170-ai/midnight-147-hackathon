@@ -1,0 +1,140 @@
+/* One printable face for the hand, book and enlarged inspection. */
+.action-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  filter: drop-shadow(0 5px 0 #02060b80);
+}
+.action-card .inspect-card {
+  padding: 0;
+  display: flex;
+  flex: 1;
+  cursor: zoom-in;
+  text-align: center;
+  container-type: inline-size;
+}
+.action-face {
+  display: flex;
+  flex-flow: column;
+  align-items: center;
+  width: 100%;
+  color: #f3dfb8;
+  text-align: center;
+  padding: 9px 7% 12px;
+  background:
+    linear-gradient(to right, #0002, transparent 17% 82%, #0003),
+    repeating-linear-gradient(0deg, #ffffff03 0 1px, transparent 1px 4px),
+    linear-gradient(#382834, #171825 48%, #141620);
+  box-shadow: inset 0 0 0 2px #f0c687, inset 0 0 0 4px #67462d,
+    inset 0 0 0 6px #17151d, inset 0 0 0 7px #886741;
+  clip-path: polygon(0 7px,4px 7px,4px 4px,7px 4px,7px 0,calc(100% - 7px) 0,
+    calc(100% - 7px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 7px,100% 7px,
+    100% calc(100% - 7px),calc(100% - 4px) calc(100% - 7px),calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 7px) calc(100% - 4px),calc(100% - 7px) 100%,7px 100%,7px calc(100% - 4px),
+    4px calc(100% - 4px),4px calc(100% - 7px),0 calc(100% - 7px));
+}
+.action-title {
+  font-size: clamp(16px,10cqi,22px);
+  font-family: 'SimSun','STSong','Microsoft YaHei',serif;
+  letter-spacing: .06em;
+  font-weight: 900;
+  color: #fff0ce;
+  text-shadow: 1px 2px #100f18;
+  display: flex;
+  align-items: center;
+  gap: .42em;
+  line-height: 1.85;
+  white-space: nowrap;
+}
+.action-title::before,.action-title::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: var(--ink);
+  transform: rotate(45deg);
+  box-shadow: 1px 1px #140f18;
+}
+.action-print {
+  display: block;
+  width: 91%;
+  aspect-ratio: 3/2;
+  margin: 5px 0 3px;
+  image-rendering: pixelated;
+  background-image: url('./actions.png');
+  background-repeat: no-repeat;
+  background-size: 600% 700%;
+  box-shadow: 0 0 0 2px #100c12,0 0 0 3px #e5ba75,0 0 0 5px #5f402e;
+}
+.action-intro {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  flex: 1;
+  color: #fff0d3;
+  line-height: 1.5;
+  font-size: clamp(13px,7.3cqi,16px);
+  min-height: 4.6em;
+  padding: .65em .15em .48em;
+  text-wrap: balance;
+}
+.action-intro > span { max-width:100% }
+.action-lines {
+  width: 97%;
+  padding-top: .3em;
+  border-top: 2px solid #765737;
+  font-size: clamp(12px,7cqi,15px);
+  color: #c4b59f;
+  line-height: 1.58;
+}
+.action-lines > span { display:flex; justify-content:space-between }
+.action-lines b { color:#f8e5c7 }
+.action-lines span:nth-child(2) b { color:var(--ink) }
+.action-card .inspect-card:hover .action-face,.action-card .inspect-card:focus-visible .action-face {
+  filter: brightness(1.13);
+  background-color: #2a2933;
+}
+.card-dialog {
+  background: #111725;
+  max-height: 94dvh;
+  overflow-y: auto;
+  width: min(94vw,810px);
+  max-width: 100%;
+  color: #fff1da;
+  margin:auto;
+  border: 2px solid #b78752;
+  box-shadow: 0 0 0 5px #080910;
+}
+.card-dialog::backdrop { background:#030611d9 }
+.card-dialog section {
+  display:grid;
+  grid-template-columns: minmax(230px, .8fr) 1.2fr;
+  align-items:center;
+  padding:clamp(16px,2.5vw,34px);
+  gap:clamp(20px,3vw,42px);
+  text-align:left;
+  container-type:inline-size;
+}
+.card-dialog .action-face { padding-top:14px; padding-bottom:18px }
+.card-dialog .action-title { font-size:25px }
+.card-dialog .action-lines,.card-dialog .action-intro { font-size:17px }
+.card-notes small { color:#acb7ce; letter-spacing:.1em }
+.card-notes h2 { font-size:1.8em; font-weight:bold; color:var(--gold) }
+.card-notes h3 { color:#ebc58c; font-weight:bold; margin:.9em 0 .2em }
+.card-notes p { color:#e2e2dc; line-height:1.6 }
+.card-notes .card-hint { font-size:.9em; color:#b6c4d7; margin-top:1em }
+.card-notes .card-result p { color:#86e1d0 }
+.card-notes footer { margin-top:1.3em; display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap }
+@media (max-width:620px) {
+  .card-dialog section { display:flex; flex-direction:column; font-size:14px; gap:10px }
+  .card-dialog .action-face { max-width:235px; padding:8px 14px 12px }
+  .card-dialog .action-title { font-size:20px }
+  .card-dialog .action-lines, .card-dialog .action-intro { font-size:14px }
+  .card-notes h2,.card-notes small { display:none }
+  .card-notes h3 { margin-top:.45em }
+}
+@media (max-width:370px) {
+  .action-title { gap:.24em; font-size:15px }
+  .action-intro { font-size:12px }
+  .action-lines { font-size:11px }
+}

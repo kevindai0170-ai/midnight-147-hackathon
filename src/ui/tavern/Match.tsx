@@ -5,18 +5,19 @@ import { OpponentProfile } from './OpponentProfile';
 import './level-tree.css';
 import './opponent-profile.css';
 
-function loadProgress() {
+export function loadProgress() {
   try { return readProgress(localStorage.getItem(progressKey)); }
   catch { return new Set<string>(); }
 }
 
 interface CardProps {
+  challenge: () => void;
   cleared: ReadonlySet<string>;
   level: Level;
   close: () => void;
 }
 
-function OpponentCard({ level, cleared, close }: CardProps) {
+function OpponentCard({ level, cleared, close, challenge }: CardProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const condition = unlockCondition(level, cleared);
   const [pending, setPending] = useState(false);
@@ -33,7 +34,7 @@ function OpponentCard({ level, cleared, close }: CardProps) {
     onCancel={close} onKeyDown={event => {
       if (event.key === 'Escape') event.stopPropagation();
       if ((event.key === 'Enter' || event.key === ' ') &&
-        !(event.target instanceof Element && event.target.closest('.rival-tile'))) event.preventDefault();
+        !(event.target instanceof Element && event.target.closest('button'))) event.preventDefault();
     }}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <article>
@@ -45,15 +46,17 @@ function OpponentCard({ level, cleared, close }: CardProps) {
         {pending && <p className="rival-notice" role="status">本关玩法待开放</p>}
       </>}
       <footer>
-        {!condition && <button className="rival-start" onClick={() => setPending(true)}>开始挑战</button>}
+        {!condition && <button className="rival-start" onClick={() => {
+          if (level.id==='williams' && !unlockCondition(level,cleared)) challenge();
+          else setPending(true);
+        }}>开始挑战</button>}
         <button className="rival-exit" onClick={close}>退出</button>
       </footer>
     </article>
   </dialog>;
 }
 
-export function Match({ leave }: { leave: () => void }) {
-  const [cleared] = useState(loadProgress);
+export function Match({ leave, cleared, challenge }: Pick<CardProps,'cleared'|'challenge'> & { leave: () => void }) {
   const [inspecting, setInspecting] = useState<Level>();
 
   return <section className="level-tree" aria-label="夜赛选关">
@@ -66,7 +69,7 @@ export function Match({ leave }: { leave: () => void }) {
       </div>
     </header>
     <LevelTree cleared={cleared} inspect={setInspecting} />
-    {inspecting && <OpponentCard level={inspecting} cleared={cleared}
+    {inspecting && <OpponentCard level={inspecting} cleared={cleared} challenge={challenge}
       close={() => setInspecting(undefined)} />}
   </section>;
 }

@@ -14,9 +14,16 @@ export const PLAY_AREA = {
   height: 432,
 } as const;
 
-export const BALL_RADIUS = 12;
+/**
+ * 标准英式 12 英尺 × 6 英尺斯诺克球桌比例换算：
+ * - 有效台面内径：140.5 in × 70.0 in（约 2:1）
+ * - 标准斯诺克球直径：2 1/16 in = 2.0625 in（52.5 mm）
+ * - 球径 / 台宽 = 2.0625 / 70.0 ≈ 0.02946 → 在 864 × 432 逻辑台面上：
+ *   球径 ≈ 12.6 px，半径 BALL_RADIUS = 6.3 px（台长可排约 68.5 颗球，台宽约 34.3 颗球，严格还原真台比例）
+ */
+export const BALL_RADIUS = 6.3;
 
-/** 6 个袋口位置与默认判定半径 */
+/** 6 个标准斯诺克紧致袋口位置与默认判定半径（袋口宽约 1.7 倍球径） */
 export interface PocketDef {
   id: 'TL' | 'TM' | 'TR' | 'BL' | 'BM' | 'BR';
   x: number;
@@ -26,23 +33,49 @@ export interface PocketDef {
 }
 
 export const POCKETS: PocketDef[] = [
-  { id: 'TL', x: PLAY_AREA.left + 4, y: PLAY_AREA.top + 4, radius: 22, isCorner: true },
-  { id: 'TM', x: PLAY_AREA.left + PLAY_AREA.width / 2, y: PLAY_AREA.top - 2, radius: 20, isCorner: false },
-  { id: 'TR', x: PLAY_AREA.right - 4, y: PLAY_AREA.top + 4, radius: 22, isCorner: true },
-  { id: 'BL', x: PLAY_AREA.left + 4, y: PLAY_AREA.bottom - 4, radius: 22, isCorner: true },
-  { id: 'BM', x: PLAY_AREA.left + PLAY_AREA.width / 2, y: PLAY_AREA.bottom + 2, radius: 20, isCorner: false },
-  { id: 'BR', x: PLAY_AREA.right - 4, y: PLAY_AREA.bottom - 4, radius: 22, isCorner: true },
+  { id: 'TL', x: PLAY_AREA.left + 2, y: PLAY_AREA.top + 2, radius: 13.5, isCorner: true },
+  { id: 'TM', x: PLAY_AREA.left + PLAY_AREA.width / 2, y: PLAY_AREA.top - 1, radius: 12.5, isCorner: false },
+  { id: 'TR', x: PLAY_AREA.right - 2, y: PLAY_AREA.top + 2, radius: 13.5, isCorner: true },
+  { id: 'BL', x: PLAY_AREA.left + 2, y: PLAY_AREA.bottom - 2, radius: 13.5, isCorner: true },
+  { id: 'BM', x: PLAY_AREA.left + PLAY_AREA.width / 2, y: PLAY_AREA.bottom + 1, radius: 12.5, isCorner: false },
+  { id: 'BR', x: PLAY_AREA.right - 2, y: PLAY_AREA.bottom - 2, radius: 13.5, isCorner: true },
 ];
 
-/** 开球线与 D 区几何参数（参照 01_常规对抗.png） */
-export const BAULK_X = PLAY_AREA.left + PLAY_AREA.width * 0.215;
+/** 官方标准开球线（距底库 29 in ≈ 20.64%）与 D 区（半径 11.5 in ≈ 16.43% 台宽） */
+export const BAULK_X_NORM = 0.2064;
+export const D_RADIUS_NORM = 0.1643;
+export const BAULK_X = PLAY_AREA.left + PLAY_AREA.width * BAULK_X_NORM;
 export const D_CENTER_Y = PLAY_AREA.top + PLAY_AREA.height * 0.5;
-export const D_RADIUS = PLAY_AREA.height * 0.19;
+export const D_RADIUS = PLAY_AREA.height * D_RADIUS_NORM;
 
-/** 物理引擎防卡死上限（严守 4 秒强停铁律） */
+/** 物理引擎防卡死上限（严守 4 秒强停铁律；8 子步进防止小直径球高速穿模） */
 export const MAX_SIMULATION_MS = 4000;
-export const STOP_SPEED_THRESHOLD = 0.08;
-export const PHYSICS_SUBSTEPS = 6;
+export const STOP_SPEED_THRESHOLD = 0.06;
+export const PHYSICS_SUBSTEPS = 8;
+
+/** 斯诺克官方球分表（得分扣对手血，犯规罚分扣自身血且最低 4 分） */
+export const BALL_POINTS: Record<BallColor, number> = {
+  red: 1,
+  yellow: 2,
+  green: 3,
+  brown: 4,
+  blue: 5,
+  pink: 6,
+  black: 7,
+};
+
+/** 斯诺克 6 色彩球官方标准点位（严格按 12ft × 6ft 比例：绿/棕/黄在开球线、蓝居中、粉在 3/4、黑距顶库 12.75 in） */
+export const OFFICIAL_COLOR_SPOTS: Record<
+  Exclude<BallColor, 'red'>,
+  { x: number; y: number }
+> = {
+  green: { x: BAULK_X_NORM, y: 0.5 - D_RADIUS_NORM },
+  brown: { x: BAULK_X_NORM, y: 0.5 },
+  yellow: { x: BAULK_X_NORM, y: 0.5 + D_RADIUS_NORM },
+  blue: { x: 0.5, y: 0.5 },
+  pink: { x: 0.75, y: 0.5 },
+  black: { x: 0.909, y: 0.5 },
+};
 
 /** 斯诺克球视觉配色表（严格对齐像素模拟图） */
 export const BALL_PALETTE: Record<
@@ -100,21 +133,16 @@ export function isPointNearDZone(x: number, y: number, pad = 22): boolean {
 }
 
 /**
- * 将 D 区自由摆放的坐标离散划分为 3 个等效区域：
- * - D_TOP: D 区上 1/3（绿球侧）
- * - D_MID: D 区中 1/3（棕球侧）
- * - D_BOT: D 区下 1/3（黄球侧）
- * 同一区域内放置白球的效果完全一致。
+ * 将 D 区自由摆放的坐标划分为 2 个区域：
+ * - D_TOP: D 上区（绿球侧）
+ * - D_BOT: D 下区（黄球侧）
  */
 export function getDZoneRegion(y: number): DZoneRegion {
-  const relY = (y - D_CENTER_Y) / D_RADIUS; // -1 (顶部) ~ +1 (底部)
-  if (relY < -0.33) return 'D_TOP';
-  if (relY > 0.33) return 'D_BOT';
-  return 'D_MID';
+  return y < D_CENTER_Y ? 'D_TOP' : 'D_BOT';
 }
 
 export const D_ZONE_LABELS: Record<DZoneRegion, string> = {
-  D_TOP: 'D区·上区（绿球侧）',
-  D_MID: 'D区·中区（棕球侧）',
-  D_BOT: 'D区·下区（黄球侧）',
+  D_TOP: 'D上区',
+  D_MID: 'D上区',
+  D_BOT: 'D下区',
 };

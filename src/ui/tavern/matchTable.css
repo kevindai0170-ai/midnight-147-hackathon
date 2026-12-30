@@ -1,0 +1,357 @@
+/* Only the embedded match gets this skin. The standalone table keeps its own controls. */
+.match-table {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+}
+.match-table :is(button,.relative) { pointer-events:auto; }
+/* Keep the two live D-zone buttons and the three tactics on one centred rail. */
+.break-shot {
+  display: grid;
+  grid-template-columns: 1fr 106px 218px 42px 520px 1fr;
+  grid-template-rows: 409px 82px 1fr;
+  align-items: center;
+}
+.break-shot .table-surface, .break-options { display: contents; }
+
+/* Use the room's own wall, floor and carved table apron behind the live playing surface. */
+.break-shot::before {
+  content: '';
+  position: absolute;
+  inset: 316px 320px 384px;
+  border-image: url('./rain-table.png') 316 1280 384 104 fill / 0 round;
+  z-index: -2;
+}
+.break-shot .table-surface::before {
+  content: '';
+  position: absolute;
+  inset: 406px 368px auto;
+  height: 112px;
+  background: url('./rain-table.png') center -236px / 1445px 614px;
+  clip-path: polygon(0 0,100% 0,100% 33%,97% 33%,96% 44%,96% 100%,4% 100%,4% 44%,3% 33%,0 33%);
+  z-index: -1;
+}
+.table-surface > .flex,
+.table-surface > .flex > :first-child,
+.table-surface > .flex > :last-child { display: contents; }
+.table-surface > .flex > :first-child > :first-child,
+.table-surface > .flex > .relative > :not(:first-child) { display: none; }
+
+/* Keep all six pockets above the controls. The canvas itself is the raycast target. */
+.table-surface > .flex > .relative {
+  position: absolute;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  touch-action: none;
+}
+.table-surface canvas { touch-action: none; }
+.break-shot .relative {
+  top: 55px;
+  left: 315px;
+  width: 970px;
+  height: 402px;
+  clip-path: polygon(5.5% 84%,21.1% 20%,22.5% 18.5%,77.5% 18.5%,78.9% 20%,94.5% 84%,
+    94.5% 87%,93.4% 89.6%,6.6% 89.6%,5.5% 87%);
+}
+.break-shot canvas { filter: brightness(1.15) saturate(1.16); }
+.break-shot:has(.table-surface button:last-child.text-slate-950) .relative {
+  top: 102px;
+  left: 410px;
+  width: 780px;
+  height: 323px;
+  clip-path: polygon(16.6% 87%,17.6% 12%,19.2% 8%,80.8% 8%,82.4% 12%,83.4% 87%,
+    83.1% 90%,81.8% 93%,18.2% 93%,16.9% 90%);
+}
+.break-shot:has(.table-surface button:last-child.text-slate-950) .table-surface::before { display:none; }
+.match-table .table-notice {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%,-50%);
+  width: 870px;
+  padding: 30px;
+  text-align: center;
+  background: #0b131ef5;
+  color: #ffe6b0;
+  font-size: 21px;
+}
+.match-table .table-notice button { padding:10px 20px; border:1px solid #e2b857; margin:14px; }
+
+/* The D-zone selection stays in TableStage so dragging the ball also updates the preview. */
+.break-options::before {
+  content: '';
+  grid-area: 2 / 2 / 3 / 6;
+  height: 100%;
+  margin-inline: -28px;
+  border: 2px solid #c59155;
+  box-shadow: 0 0 0 5px #130e19, inset 0 0 0 4px #35212a, 0 8px 16px #090613aa;
+  background: linear-gradient(#32222a,#14111d);
+  z-index: 1;
+}
+.break-options > span, .strategies > span {
+  color: #efc27f;
+  font: bold 20px SimSun,serif;
+  letter-spacing: 2px;
+}
+.break-options > span { grid-area: 2 / 2; z-index: 2; }
+.break-shot .table-surface > .flex > .flex:last-child > div {
+  grid-area: 2 / 3;
+  gap: 8px;
+  z-index: 2;
+}
+.strategies {
+  grid-area: 2 / 5;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  z-index: 2;
+  position: relative;
+}
+.strategies::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  height: 48px;
+  width: 2px;
+  background: linear-gradient(transparent,#97673f 20% 80%,transparent);
+}
+.strategies > span { margin-right: 10px; }
+.strategies button, .break-shot .table-surface button {
+  height: 50px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 2px solid #876044;
+  background: #1b1720;
+  color: #eed9b0;
+  font: bold 20px/1 'Microsoft YaHei',sans-serif;
+  box-shadow: inset 0 -3px #0b0b16;
+  transition: background .15s, border-color .15s;
+}
+.strategies button svg { width: 23px; height: 23px; }
+.break-shot .table-surface button.border-emerald-400,
+.break-shot .table-surface button.border-sky-400,
+.strategies button[aria-pressed=true] {
+  background: linear-gradient(#176054,#103832);
+  border-color: #75ebce;
+  color: #d1fff1;
+  box-shadow: inset 0 -4px #0b2728, 0 0 9px #56ddcc44;
+}
+.break-shot button:enabled:hover { border-color: #ffda8b; }
+.break-shot:has(.table-surface button:disabled) .strategies button { pointer-events: none; }
+.break-shot:has(.table-surface button:disabled) .strategies button[aria-pressed=false] { opacity:.55; }
+.break-preview, .break-tip {
+  position: absolute;
+  width: 100%;
+  text-align: center;
+}
+.break-preview { top: 566px; }
+.break-preview h2 {
+  font: 900 31px/1.5 SimSun,serif;
+  color: #ffda92;
+  letter-spacing: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+.break-preview h2::before, .break-preview h2::after {
+  content: '';
+  width: 135px;
+  height: 2px;
+  background: linear-gradient(90deg,transparent,#c99355);
+}
+.break-preview h2::after { transform: scaleX(-1); }
+.break-preview p { margin-top: 12px; color: #fff2d5; font-size: 24px; }
+.break-tip { top: 800px; font-size: 17px; color: #c5c2c4; }
+.break-shot:has(.table-surface button.border-emerald-400) .D_BOT,
+.break-shot:not(:has(.table-surface button.border-emerald-400)) .D_TOP { display: none; }
+
+.table-surface > .flex > .flex:last-child > div > span,
+.break-shot .table-surface > .flex > :first-child > :last-child { display:none; }
+.table-surface button {
+  flex: 1;
+  color: #fff1cc;
+  font: 600 18px/42px 'Microsoft YaHei',sans-serif;
+  border: 2px solid #a97a42;
+  box-shadow: 0 3px #381e1b;
+  border-radius: 0;
+  padding: 0;
+  background: #231f29;
+}
+.table-surface button:is(.border-emerald-400,.border-sky-400,.text-slate-950) {
+  background: #103831;
+  color: #b2fff3;
+  border-color: #69dcc1;
+}
+.table-surface > .flex > :last-child > button, .table-surface .strike {
+  position: absolute;
+  right: 68px;
+  width: 206px;
+  bottom: 30px;
+  background: linear-gradient(#ffdf90,#efac48);
+  color: #382022;
+  border-color: #ffe4ab;
+  line-height: 46px;
+  font-size: 19px;
+  text-shadow: none;
+}
+.table-surface > .flex > :last-child > button:enabled:hover,
+.table-surface .strike:enabled:hover { color: #382022; filter: brightness(1.12); }
+
+.break-shot .table-surface > .flex > :last-child > button {
+  left: 50%;
+  transform: translateX(-50%);
+  width: 300px;
+  height: 66px;
+  top: 704px;
+  font-size: 24px;
+  letter-spacing: 2px;
+  box-shadow: inset 0 -5px #b9702b, inset 0 3px #fff1be, 0 4px #361a12, 0 0 16px #e7a33b33;
+}
+
+/* A full-bleed black stage for the final shot. Keep the engine's original
+   background and camera, with just the match controls above the canvas. */
+.first-board[data-phase=finish] {
+  width: calc(1600px + 2 * var(--room-x));
+  height: calc(900px + 2 * var(--room-y));
+  margin-top: calc(-450px - var(--room-y));
+  margin-left: calc(-800px - var(--room-x));
+  background: #070d16;
+}
+.first-board[data-phase=finish]::before,
+.first-board[data-phase=finish] header :is(.logo,.turn) { display: none; }
+.first-board[data-phase=finish] header { display: contents; }
+.first-board[data-phase=finish] nav {
+  position: absolute;
+  top: 11px;
+  right: 24px;
+  z-index: 2;
+  text-shadow: 0 1px 4px #000;
+}
+.first-board nav .guide-toggle {
+  padding: 7px 11px;
+  margin-right: 7px;
+  color: #c9bbab;
+  border: 1px solid #826b50;
+  background: #171720;
+  box-shadow: inset 0 -2px #080a12;
+}
+.guide-toggle svg { display: inline-block; width: 24px; vertical-align: -4px; margin-right: 9px; }
+.guide-toggle b { margin-left: 6px; }
+.first-board nav .guide-toggle[aria-pressed=true] {
+  color: #ffe1a1;
+  border-color: #c59b53;
+  background: #32281f;
+}
+.first-board nav .guide-toggle:enabled:hover { border-color: #ffdc8e; }
+.final-shot { container-type: size; }
+.finish-bed {
+  position: absolute;
+  top: -28%;
+  left: 0;
+  width: 100%;
+  height: 128%;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+}
+.shot-stage[data-rolling=true] .finish-bed { cursor: default; }
+.final-shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg,#040711ce,transparent 16%),
+    radial-gradient(ellipse 430px 298px at 7% 98%,#030610f5 14%,#030610b8 58%,transparent),
+    radial-gradient(ellipse 342px 362px at 92% 97%,#030610ef 16%,#03061099 58%,transparent);
+}
+/* Keep all pockets above the corner HUD when looking down on the table. */
+.shot-stage[data-camera=broadcast_3d] .finish-bed,
+.shot-stage[data-camera=cue_3d][data-rolling=true] .finish-bed {
+  height: min(81%,45cqw);
+  top: -5%;
+  mask-image: linear-gradient(transparent,#000 5% 94%,transparent);
+}
+.shot-stage[data-camera=top_3d] .finish-bed {
+  height: min(calc(100% - 251px),58cqw);
+  top: 1.7%;
+  mask-image: linear-gradient(transparent,#000 5% 94%,transparent);
+}
+.first-board[data-phase=finish] .p2 {
+  z-index: 2;
+  left: auto;
+  right: 42px;
+  top: auto;
+  transform: none;
+}
+.first-board[data-phase=finish] .status { bottom: 164px; width: 284px; }
+.first-board[data-phase=finish] .lethal { text-align: center; padding-left: 0; }
+/* The seated sprite shares a taller standing viewBox. Keep its transparent
+   headroom outside the status controls. */
+.first-board[data-phase=finish] .figure {
+  right: 116px;
+  bottom: 8px;
+  width: 136px;
+  height: 150px;
+  overflow: hidden;
+}
+.first-board[data-phase=finish] .figure svg { position: absolute; bottom: 0; width: 100%; }
+.shot-title, .aim-help { position: absolute; left: 40px; z-index: 1; }
+.shot-title { top: 20px; color: #f2c675; display: flex; gap: 20px; align-items: center; }
+.shot-title h2, .aim-help h2 { font: 900 27px SimSun; color: #ffe1a1; }
+.shot-title h2 { padding-left: 20px; border-left: 2px solid #a37641; }
+.aim-help { bottom: 38px; line-height: 1.6; text-shadow: 1px 2px 4px #000; pointer-events: auto; }
+.aim-help h2 { font-size: 23px; letter-spacing: 3px; }
+.aim-help h2 small { font: 600 15px 'Microsoft YaHei'; letter-spacing: 0; margin-left: 10px; color: #97ebd7; }
+.aim-help h2::before { content: '◆'; color: #efb762; margin-right: 10px; font-size: 16px; }
+.aim-help p { margin-top: 10px; font-size: 17px; }
+.aim-help .shot-goal { color: #ffe4ad; font-size: 19px; margin-bottom: 17px; }
+.aim-help kbd { display: inline-block; min-width: 52px; text-align: center; line-height: 1.4; margin-right: 5px; }
+.shot-stage:not([data-camera=cue_3d])[data-rolling=false] .finish-bed { cursor: crosshair; }
+.aim-help .guide-key span { color: #fff; border-bottom: 2px solid; margin-right: 2px; }
+.aim-help .guide-key span + span { color: #efc56a; }
+.aim-help .guide-key span:last-child { color: #ff9196; }
+.final-shot:has([data-camera=cue_3d]) .point-help,
+.final-shot:not(:has([data-camera=cue_3d])) .drag-help { display: none; }
+.camera-switch {
+  display: flex;
+  position: absolute;
+  top: 17px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  gap: 24px;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.camera-switch button {
+  flex: none;
+  font-size: 16px;
+  line-height: 32px;
+  color: #ccbdab;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  text-shadow: 0 1px 3px #000;
+}
+.camera-switch button:is([aria-pressed=true],:hover) {
+  color: #ffdc8e;
+  border-bottom-color: #e2b857;
+}
+.final-shot .strike {
+  z-index: 1;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 32px;
+  width: 207px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .strategies button { transition: none; }
+}

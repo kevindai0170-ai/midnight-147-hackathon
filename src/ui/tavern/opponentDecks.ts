@@ -1,20 +1,20 @@
 import { cards, type Action } from '../../data/actionLibrary.ts';
 import type { OpponentId } from './levels.ts';
+import { williams } from '../../data/williams.ts';
+export { opponentAP } from '../../data/williams.ts';
 
 interface OpponentPlan {
   hp: number;
   shield: number;
   lethal: number;
   opening: '先手' | '后手';
-  rounds: [number[], number[], number[], number[]];
+  rounds: number[][];
 }
 
 // Card IDs in playing order. Keep duplicate cards, even within the same turn.
-export const opponentAP = 3;
 export const opponentPlans: Record<OpponentId, OpponentPlan> = {
   williams: {
-    hp: 100, shield: 0, lethal: 20, opening: '先手',
-    rounds: [[6, 14], [27], [6, 22], [5, 14]],
+    ...williams, rounds: williams.turns.map(turn => turn.ids),
   },
   zhao: {
     hp: 120, shield: 4, lethal: 22, opening: '先手',

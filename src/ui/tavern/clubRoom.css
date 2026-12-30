@@ -1,0 +1,171 @@
+.hall-tools { display:flex; align-items:center; gap:.6em; white-space:nowrap }
+.hall-tools button,.night .club-btn {
+  color:#f9d39a;
+  cursor:pointer;
+  font-weight:bold;
+  border:1px solid #9f7243;
+  background:#241d1e;
+  padding:.48em .88em;
+  box-shadow:inset 0 0 0 2px #171419;
+}
+.hall-tools button { padding:.25em .7em }
+.hall-tools button:hover,.night .club-btn.solid,.night .club-btn:enabled:hover {
+  background:#edbe76;
+  color:#301f11;
+  box-shadow:inset 0 1px #ffe6b2,inset 0 -2px #b57739;
+}
+.night .club-btn.solid:hover { background:#ffd899 }
+.night .club-btn:disabled { background:#1c2530; color:#b9c3cc; border-color:#414b54; box-shadow:none; cursor:default }
+.club-room {
+  width:100%;
+  display:grid;
+  grid-template-rows:auto 1fr;
+  min-height:100dvh;
+  background:linear-gradient(#060b15bd, #060b15f0),url(./room.png) center/cover fixed;
+}
+.club-room header,.club-room nav,.book-filter,.locker h2,.bag footer {
+  display:flex; align-items:center; gap:clamp(10px,1.6vw,24px);
+}
+.club-room header {
+  min-height:68px;
+  background:#090e18;
+  padding:12px 4vw;
+  border-bottom:2px solid #765333;
+}
+.club-room header b,.club-room header strong { color:var(--gold) }
+.club-room header strong { margin-left:auto; font: bold 18px ui-monospace,monospace }
+.club-room nav button {
+  color:#bfc8ce;
+  font-weight:bold;
+  padding:6px 8px;
+  border-bottom:3px solid transparent;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.club-room nav button:hover,.club-room nav button[aria-pressed=true] {
+  color:var(--gold);
+  border-color:currentColor;
+}
+.club-room header nav { margin-left:2vw; font-size:clamp(16px,1.3vw,22px) }
+.club-room:has(.book) { height:100dvh; grid-template-rows:auto minmax(0,1fr) }
+.book { width:min(94vw,1480px); margin-inline:auto; display:grid; grid-template-rows:auto minmax(0,1fr) }
+.book-filter {
+  padding:15px 0;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  color:#bec4ce;
+}
+.book-filter nav { background:#101421d9; padding:3px 12px }
+.book-shelf {
+  display:grid;
+  gap:clamp(10px,1.4vw,22px);
+  grid-template-columns:repeat(auto-fill,minmax(min(204px,46%),1fr));
+  align-content:start;
+  padding:4px 8px 30px 4px;
+  overflow-y:auto;
+  scrollbar-color:#9c794e #101321;
+}
+.locker {
+  width:min(94vw,1160px);
+  display:grid;
+  grid-template-columns: .95fr 1.15fr;
+  margin:clamp(16px,6vh,76px) auto;
+  align-self:start;
+  gap:20px;
+}
+.rack,.bag {
+  background:#101624fa;
+  border:2px solid #a87947;
+  box-shadow:inset 0 0 0 4px #14131a,inset 0 0 0 5px #594331,0 10px 40px #0008;
+  padding:clamp(16px,2.3vw,32px);
+}
+.locker h2 { font-size:clamp(19px,1.6vw,25px); justify-content:space-between; font-weight:bold; color:var(--gold); margin-bottom:16px }
+.locker small,.bag footer span { font-size:14px; color:#b4becd; font-weight:normal }
+.locker-ap {
+  display:flex; justify-content:space-between; align-items:center; gap:4px;
+  color:#ffd285; background:#282223; padding:.6em .75em; margin-bottom:1em;
+  border-left:3px solid #e2b857; font-size:clamp(13px,1.15vw,18px);
+}
+.locker-ap span { color:#f0cfaa; font-size:.9em }
+@media(max-height:620px),(max-width:420px) {
+  .locker-ap { padding:3px 5px; margin-bottom:6px; font-size:12px }
+}
+.rack-slots { display:grid; grid-template-columns:repeat(3,1fr); gap:10px }
+.rack-slots button {
+  padding:10px 4px;
+  background:#0a101c;
+  border:2px solid #3f4658;
+  cursor:pointer;
+  display:grid;
+  justify-items:center;
+  align-content:space-between;
+  gap:8px;
+  font-size:clamp(13px,1.15vw,17px);
+}
+.rack-slots button:hover,.rack-slots button[aria-pressed=true] { border-color:var(--gold); background:#2b2222 }
+.rack-slots button > span:first-child { color:var(--gold); font-size:.9em }
+.rack-slots .gear-icon,.vacant {
+  width:clamp(52px,5.5vw,82px);
+  aspect-ratio:1;
+}
+.vacant { display:grid; place-items:center; border:1px dashed #5b6273; color:#788398; font-size:1.6em }
+.slot-effect { margin-top:20px; border-top:1px solid #4a4250; padding-top:14px }
+.slot-effect p,.bag p { color:#c9d2e2; line-height:1.55; margin:.3em 0 }
+.slot-effect button { margin-top:8px }
+.bag { display:flex; flex-direction:column }
+.bag-row {
+  display:grid;
+  grid-template-columns:clamp(38px,4.3vw,60px) 1fr auto;
+  align-items:center;
+  gap:14px;
+  border-top:1px solid #3d4050;
+  padding:12px 0;
+}
+.bag-row .gear-icon { width:100% }
+.bag-row p { font-size:.93em }
+.bag-row b { color:#f4dbaf; font-size:1.08em }
+.bag footer { flex-wrap:wrap; justify-content:space-between; margin-top:auto; padding-top:16px }
+.empty-bag { margin:auto; padding:28px 0; text-align:center }
+.empty-bag h3 { font-size:1.24em; font-weight:bold; margin:24px 0 6px }
+.empty-bag .gear-icon { width:17%; margin:0 1.3%; filter:grayscale(.72) brightness(.66) }
+.empty-bag p { margin-inline:auto; max-width:22em }
+@media(max-width:1100px) {
+  .night-frame .night-help { gap:8px }
+  .night-bar .night-wallet time,.night-bar h1 small,.hall-tools kbd { display:none }
+}
+@media(max-width:850px) {
+  .locker { grid-template-columns:1fr; max-width:620px }
+  .club-room header { flex-wrap:wrap; font-size:14px; gap:8px; padding:10px 3vw }
+  .club-room header nav { order:5; width:100%; margin:4px 0 0; justify-content:center }
+  .club-room header nav button { flex:1 }
+  .club-room header kbd { display:none }
+  .book-filter p { font-size:14px }
+  .book-filter { gap:8px }
+  .book-filter nav { width:100%; padding:0; gap:0; justify-content:space-around; font-size:14px }
+  .book-shelf { grid-template-columns:repeat(auto-fill,minmax(min(165px,46%),1fr)) }
+}
+@media(max-width:650px),(max-height:370px) {
+  .night-bar .night-help span.night-touch,.night-bar .night-help span:not(.night-touch) { display:none }
+  .hall-tools { gap:4px }
+  .hall-tools button { padding:.4em .64em }
+  .night-bar .night-wallet { font-size:1em }
+  .night-bar h1 { font-size:14px }
+  .club-room header strong { font-size:14px }
+  .locker { margin:12px auto; gap:12px }
+  .bag-row { font-size:14px; gap:8px }
+  .empty-bag { padding:4px 0 }
+  .empty-bag h3 { margin:10px 0 4px }
+  .empty-bag p { font-size:14px }
+  .bag footer { gap:10px; padding-top:8px }
+  .bag footer span { font-size:12px }
+  .bag footer button { font-size:13px }
+  .locker h2 { margin-bottom:10px }
+  .rack-slots button { gap:4px; padding:6px 2px }
+  .slot-effect { margin-top:12px; padding-top:8px; font-size:14px }
+  .rack-slots .gear-icon,.vacant { width:40px }
+}
+@media(max-width:370px) {
+  .club-room header h1 { display:none }
+  .club-room header strong { margin-right:auto; margin-left:0 }
+  .book-shelf { gap:6px; padding-inline:0 }
+}

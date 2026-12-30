@@ -181,16 +181,40 @@ const trouser = [
   '.######',
 ];
 
+// Match pose. The shaft goes behind the curled fingers, on the same pixel grid
+// as the bent sleeve, so the grip stays connected during knockback.
+const uprightCue = [
+  '####', '#aa#', '#II#',
+  ...Array<string>(19).fill('#gI#'),
+  '#WL#', '#wW#', '#mR#', '#mR#', '#WL#', '#Hk#', '#WL#',
+  ...Array<string>(10).fill('#Hb#'),
+  '#gL#', '#LW#', '#kk#', '####',
+];
+
+const cueArm = [
+  '...####.................',
+  '..#LLWW#...........##...',
+  '.#LWWWWw#........#SSs##.',
+  '.#WWWWww#......###sSSSS#',
+  '.#WWWwwk#....##wgg#sppp#',
+  '..#wwWWw#####LWwkk#SSSs#',
+  '..#wWWWWwWWWWWwkgg#spp#.',
+  '...#wWWWWWwwwwwk###r##..',
+  '....#wwwWwwkk###........',
+  '.....#kkkk###...........',
+  '......####..............',
+];
+
 const frames = new Map<string, HTMLCanvasElement>();
 
 // Paint each pose once on an integer grid. The leftward walk mirrors the right.
-function buildFrame(view: 'up' | 'right' | 'down', step: number, blink: boolean) {
+function buildFrame(view: 'up' | 'right' | 'down' | 'match', step: number, blink: boolean) {
   const canvas = document.createElement('canvas');
-  canvas.width = 32;
+  canvas.width = view === 'match' ? 36 : 32;
   canvas.height = 46;
   const ctx = canvas.getContext('2d')!;
   ctx.translate(16, 0);
-  const side = view === 'right';
+  const side = view === 'right' || view === 'match';
   const back = view === 'up';
   const top = 2 - Number(Math.abs(step) === 2);
 
@@ -222,7 +246,10 @@ function buildFrame(view: 'up' | 'right' | 'down', step: number, blink: boolean)
   paint(coat.slice(0, 14), -10, top + 17);
   paint(coat.slice(14), -10, top + 31, side ? -Math.abs(step) : Math.sign(step));
   if (!side) arm(1);
-  arm(-1);
+  if (view === 'match') {
+    paint(uprightCue, 13, 1);
+    paint(cueArm, -6, top + 20);
+  } else arm(-1);
 
   const headX = side ? -10 : -11;
   paint(side ? sideHead : back ? backHead : frontHead, headX, top);
@@ -235,6 +262,10 @@ function buildFrame(view: 'up' | 'right' | 'down', step: number, blink: boolean)
     }
   }
   return canvas;
+}
+
+export function paintStandingPlayer(canvas: HTMLCanvasElement | null) {
+  if (canvas) canvas.getContext('2d')?.drawImage(buildFrame('match',0,false),0,0);
 }
 
 export function traveller(ctx: CanvasRenderingContext2D, actor: Player, time: number) {

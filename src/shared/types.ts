@@ -57,14 +57,16 @@ export type OpponentForm = 'standing' | 'dejected';
 export type GamePhase =
   | 'TITLE'
   | 'CHAR_SELECT'
-  | 'OPENING_BREAK'        // 先手开球方：D区摆球 + 力度 + 打点（<=6分支）
-  | 'OPENING_SECOND_SHOT'  // 后手方第一杆：真实物理（仅瞄准，2分支）
-  | 'BATTLE_CARD'          // 斯诺克卡牌对战环节
-  | 'FINISHER_SHOT'        // 对手第二形态：第 1~3 次固定球型真实物理斩杀杆
-  | 'SELBY_DEFENSE_ANIM'   // 塞尔比未打进：白球固定停位 + 塞尔比做斯诺克演出
-  | 'SELBY_ESCAPE_SHOT'    // 塞尔比斯诺克后：玩家真实物理解球（解到/没解到）
-  | 'REWARD'               // 战后三选一选牌/遗物
-  | 'BRANCH_SELECT'        // 角色 A/B 分支抉择
+  | 'OPENING_BREAK'          // 先手开球方：D上/下区按空格自动开球（无进球，保持两种固定球型）
+  | 'OPPONENT_BREAK_RUN'     // 玩家开球后：对手上手连打约7组红彩演播（实时扣血，第8红失误留机会）
+  | 'OPENING_SECOND_SHOT'    // 后手方第一杆 / 对手开球后直接给玩家上手机会
+  | 'PLAYER_OPPORTUNITY_SHOT'// 对手失误或对手开球后：玩家在当前台面打机会球（打进弹3张半透明牌）
+  | 'BATTLE_CARD'            // 斯诺克卡牌对战环节（台面正中半透明3选1卡牌）
+  | 'FINISHER_SHOT'          // 对手第二形态：第 1~3 次固定球型真实物理斩杀杆
+  | 'SELBY_DEFENSE_ANIM'     // 塞尔比未打进：白球固定停位 + 塞尔比做斯诺克演出
+  | 'SELBY_ESCAPE_SHOT'      // 塞尔比斯诺克后：玩家真实物理解球（解到/没解到）
+  | 'REWARD'                 // 战后三选一选牌/遗物
+  | 'BRANCH_SELECT'          // 角色 A/B 分支抉择
   | 'VICTORY'
   | 'DEFEAT';
 
@@ -114,10 +116,11 @@ export interface BreakShotResult {
 // ============================================================================
 
 export type PhysicsShotMode =
-  | 'break_free'       // 先手开球：D区摆球 + 力度 + 打点（<=6分支）
-  | 'second_aim_only'  // 后手第一杆：仅瞄准，锁死力度与打点（2分支）
-  | 'finisher_shot'    // 常规/塞尔比 1~3 次递增固定球型斩杀杆
-  | 'selby_escape';    // 塞尔比斯诺克防守后：玩家真实物理解球
+  | 'break_free'         // 先手开球：D上/下区按空格自动开球
+  | 'second_aim_only'    // 后手第一杆：仅瞄准，锁死力度
+  | 'player_opportunity' // 承接当前真实台面（不重置球型）：对手失误/开球后玩家打机会红球
+  | 'finisher_shot'      // 常规/塞尔比 1~3 次递增固定球型斩杀杆
+  | 'selby_escape';      // 塞尔比斯诺克防守后：玩家真实物理解球
 
 export type FixedShotPresetId =
   | 'stage2_second_open'
@@ -152,8 +155,18 @@ export interface PhysicsShotResult {
   potted: boolean;
   /** 塞尔比解球专用：白球是否首次合法撞击到目标红球 */
   escaped: boolean;
-  /** 是否白球落袋或先碰非法球 */
+  /** 是否发生斯诺克犯规（白球落袋 / 空杆 / 先碰非目标球 / 误进非目标球） */
   foul: boolean;
+  /** 真实斯诺克得分（红1/黄2/绿3/棕4/蓝5/粉6/黑7），用于扣减对手血量 */
+  pointsScored: number;
+  /** 真实斯诺克犯规罚分（最低4分，最高7分），用于扣减玩家自身血量 */
+  foulPoints: number;
+  /** 斯诺克犯规具体原因（无犯规时为空） */
+  foulReason?: string;
+  /** 玩家血量变化（犯规时扣自身血量，为负数，如 -4 ~ -7） */
+  playerHpDelta: number;
+  /** 对手血量变化（得分时扣对手血量，为负数，如 -1 ~ -7） */
+  enemyHpDelta: number;
   /** 实际碰到的第一颗球（便于调试与战报复盘） */
   firstHitBall?: BallColor | null;
   /** 白球最终停驻归一化坐标 */
@@ -166,7 +179,8 @@ export interface PhysicsShotResult {
 // ============================================================================
 
 export type TableAnimType =
-  | 'opponent_break'        // 后手关卡开局：对手开球简短动画
+  | 'opponent_break'        // 对手先手开球：开球后直接留给玩家上手机会
+  | 'opponent_break_run'    // 玩家开球无进球后：对手连打7组红彩+第8红失误演播
   | 'pot_direct'
   | 'pot_light'
   | 'pot_long'
@@ -191,6 +205,8 @@ export interface TableAnimCommand {
   isCrit?: boolean;
   /** 塞尔比防守演出对应的下一套解球球型 ID */
   targetEscapePresetId?: 'selby_escape_1' | 'selby_escape_2';
+  /** 对手连续7组红彩演播所对应的开球区（保证严格承接 D_TOP / D_BOT 固定球型） */
+  breakZone?: DZoneRegion;
   /** 建议时长（ms），默认 650ms，成员 B 需在结束后触发 onAnimComplete */
   durationMs?: number;
 }
@@ -366,6 +382,11 @@ export interface TableStageProps {
   tableTagLabels?: string[];
   lastAnim?: TableAnimCommand;
   pendingShot?: PhysicsShotRequest;
+  /** 玩家打进上手机会球后，在 3D 球桌正中半透明浮现的 3 张可选卡牌（能看清背后球型） */
+  overlayCards?: CardView[];
+  onPickOverlayCard?: (card: CardView) => void;
+  /** 对手连续围球演播中，每进一颗球实时回调得分与球色（用于实时扣玩家血量） */
+  onOpponentScoreTick?: (points: number, ballColor: BallColor, breakTotal: number) => void;
   onAnimComplete: (animId: string) => void;
   onShotComplete: (result: PhysicsShotResult) => void;
 }

@@ -1,11 +1,15 @@
 import type { BallColor } from '../../shared/types';
 import {
+  BALL_PALETTE,
+  BALL_POINTS,
   BALL_RADIUS,
   MAX_SIMULATION_MS,
+  OFFICIAL_COLOR_SPOTS,
   PHYSICS_SUBSTEPS,
   PLAY_AREA,
   POCKETS,
   STOP_SPEED_THRESHOLD,
+  normToWorld,
 } from './constants';
 import type { InitialBallSpec } from '../presets/breakBranches';
 
@@ -26,7 +30,13 @@ export interface SimBall {
 export interface PhysicsCallbacks {
   onBallHit?: (x: number, y: number, impactSpeed: number) => void;
   onRailHit?: (x: number, y: number, impactSpeed: number) => void;
-  onPocket?: (x: number, y: number, color: BallColor | 'cue') => void;
+  onPocket?: (
+    x: number,
+    y: number,
+    color: BallColor | 'cue',
+    isCorner: boolean,
+    entrySpeed: number,
+  ) => void;
 }
 
 export interface ShotOutcomeSummary {
@@ -35,10 +45,19 @@ export interface ShotOutcomeSummary {
   cueBallPotted: boolean;
   targetPotted: boolean;
   foul: boolean;
+  /** 严格按斯诺克规则算出的合法得分（红1~黑7），扣对手血量 */
+  pointsScored: number;
+  /** 严格按斯诺克规则算出的犯规罚分（最低4分、最高7分），扣玩家自身血量 */
+  foulPoints: number;
+  /** 斯诺克犯规裁判说明 */
+  foulReason?: string;
   cushionHits: number;
   cueBallFinalX: number;
   cueBallFinalY: number;
 }
+
+/** 库边弹性恢复系数（法向速度衰减倍率；物理引擎与瞄准辅助线共用单一真源） */
+export const RAIL_RESTITUTION = 0.82;
 
 export interface AimGuideResult {
   cueStart: { x: number; y: number };
@@ -49,6 +68,10 @@ export interface AimGuideResult {
   objectPathEnd?: { x: number; y: number };
   /** 碰库后的一库反弹预测线（主要用于塞尔比解球） */
   cushionBounceEnd?: { x: number; y: number };
+  /** 一库反弹后命中的第一颗球 ID（若未碰球则为 null） */
+  bounceHitBallId?: string | null;
+  /** 一库反弹后是否命中合法目标球 */
+  bounceHitIsTarget?: boolean;
   /** 直线是否被非目标彩球挡住（用于提示“被斯诺克”） */
   isBlockedByNonTarget: boolean;
 }
@@ -149,7 +172,7 @@ export class SnookerPhysicsWorld {
         b.vx *= friction;
         b.vy *= friction;
 
-        // 袋口轻微吸附漏斗效应（仅对进入袋口附近的球生效，提升手感）
+        // 纯粹的几何袋口落袋判定（移除反物理袋口引力加速，严格满足能量守恒）
         for (const p of POCKETS) {
           const dx = p.x - b.x;
           const dy = p.y - b.y;
@@ -157,6 +180,7 @@ export class SnookerPhysicsWorld {
           const effectiveR = p.radius * (b.color === 'cue' ? 0.92 : this.pocketAssist);
 
           if (dist < effectiveR) {
+            const entrySpeed = Math.hypot(b.vx, b.vy);
             b.potted = true;
             b.vx = 0;
             b.vy = 0;
@@ -165,13 +189,8 @@ export class SnookerPhysicsWorld {
             } else {
               this.pottedBalls.push(b.color);
             }
-            callbacks?.onPocket?.(p.x, p.y, b.color);
+            callbacks?.onPocket?.(p.x, p.y, b.color, p.isCorner, entrySpeed);
             break;
-          } else if (dist < effectiveR * 1.45 && b.color !== 'cue') {
-            // 极轻微袋口引力，减少“弹袋角气人”情况
-            const pull = 0.085 * subDt * this.pocketAssist;
-            b.vx += (dx / dist) * pull;
-            b.vy += (dy / dist) * pull;
           }
         }
       }
@@ -184,20 +203,27 @@ export class SnookerPhysicsWorld {
 
         let hitRail = false;
         let railImpact = 0;
+        const minX = PLAY_AREA.left + BALL_RADIUS;
+        const maxX = PLAY_AREA.right - BALL_RADIUS;
+        const minY = PLAY_AREA.top + BALL_RADIUS;
+        const maxY = PLAY_AREA.bottom - BALL_RADIUS;
 
-        if (b.x - BALL_RADIUS < PLAY_AREA.left) {
-          b.x = PLAY_AREA.left + BALL_RADIUS;
+        // 连续子步进精确过界反射（保留越界剩余时间 * RAIL_RESTITUTION，消除高球速碰库偏移）
+        if (b.x < minX) {
+          const over = minX - b.x;
+          b.x = minX + over * RAIL_RESTITUTION;
           railImpact = Math.abs(b.vx);
-          b.vx = Math.abs(b.vx) * 0.82;
+          b.vx = Math.abs(b.vx) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vy += b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
           }
           hitRail = true;
-        } else if (b.x + BALL_RADIUS > PLAY_AREA.right) {
-          b.x = PLAY_AREA.right - BALL_RADIUS;
+        } else if (b.x > maxX) {
+          const over = b.x - maxX;
+          b.x = maxX - over * RAIL_RESTITUTION;
           railImpact = Math.abs(b.vx);
-          b.vx = -Math.abs(b.vx) * 0.82;
+          b.vx = -Math.abs(b.vx) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vy -= b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
@@ -205,19 +231,21 @@ export class SnookerPhysicsWorld {
           hitRail = true;
         }
 
-        if (b.y - BALL_RADIUS < PLAY_AREA.top) {
-          b.y = PLAY_AREA.top + BALL_RADIUS;
+        if (b.y < minY) {
+          const over = minY - b.y;
+          b.y = minY + over * RAIL_RESTITUTION;
           railImpact = Math.max(railImpact, Math.abs(b.vy));
-          b.vy = Math.abs(b.vy) * 0.82;
+          b.vy = Math.abs(b.vy) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vx += b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
           }
           hitRail = true;
-        } else if (b.y + BALL_RADIUS > PLAY_AREA.bottom) {
-          b.y = PLAY_AREA.bottom - BALL_RADIUS;
+        } else if (b.y > maxY) {
+          const over = b.y - maxY;
+          b.y = maxY - over * RAIL_RESTITUTION;
           railImpact = Math.max(railImpact, Math.abs(b.vy));
-          b.vy = -Math.abs(b.vy) * 0.82;
+          b.vy = -Math.abs(b.vy) * RAIL_RESTITUTION;
           if (b.color === 'cue' && b.spinSide !== 0) {
             b.vx -= b.spinSide * railImpact * 0.55;
             b.spinSide *= 0.4;
@@ -283,8 +311,11 @@ export class SnookerPhysicsWorld {
               this.cueHasHitObject = true;
               const dirX = a.color === 'cue' ? nx : -nx;
               const dirY = a.color === 'cue' ? ny : -ny;
-              cue.vx += dirX * cue.spinFollow * 0.55;
-              cue.vy += dirY * cue.spinFollow * 0.55;
+              // 严格遵循实心刚体球角动量转化上限（2/7 ≈ 0.28 倍撞击速度），绝不违反能量守恒
+              const maxTransfer = impactSpeed * 0.27;
+              const clampedSpin = Math.max(-maxTransfer, Math.min(maxTransfer, cue.spinFollow * 0.35));
+              cue.vx += dirX * clampedSpin;
+              cue.vy += dirY * clampedSpin;
               cue.spinFollow = 0;
             }
           }
@@ -312,27 +343,107 @@ export class SnookerPhysicsWorld {
     return false;
   }
 
-  buildOutcome(): ShotOutcomeSummary {
+  /**
+   * 严格按斯诺克规则结算本杆得分与犯规罚分：
+   * - 必须先碰到目标球（当前默认目标球为红球 ballOn = 'red'）
+   * - 空杆未碰球：犯规，罚分 max(4, 目标球分) = 4
+   * - 先碰非目标球：犯规，罚分 max(4, 首碰球分, 进袋球分)
+   * - 白球落袋：犯规，罚分 max(4, 首碰球分, 进袋球分)
+   * - 误进非目标彩球：犯规，罚分 max(4, 误进球分, 首碰球分)
+   * - 合法进球（无犯规）：得分 = 所有进袋目标球分值之和（红球每颗 1 分）
+   */
+  buildOutcome(ballOn: BallColor | 'any_color' = 'red'): ShotOutcomeSummary {
     const cue = this.getCueBall();
-    const targetPotted = this.balls.some((b) => b.isTarget && b.potted);
-    const wrongBallPotted = this.balls.some((b) => b.color !== 'cue' && !b.isTarget && b.potted);
-    const hitWrongFirst =
-      this.firstHitBall !== null &&
-      this.balls.some((b) => b.isTarget) &&
-      !this.balls.some((b) => b.isTarget && b.color === this.firstHitBall);
+    const isBallValidOn = (c: BallColor) =>
+      ballOn === 'any_color' ? c !== 'red' : c === ballOn;
 
-    const foul = this.cueBallPotted || wrongBallPotted || hitWrongFirst;
+    const ballOnValue = ballOn === 'any_color' ? 4 : BALL_POINTS[ballOn];
+    const firstHitValue = this.firstHitBall ? BALL_POINTS[this.firstHitBall] : 0;
+    const maxPottedValue = this.pottedBalls.reduce(
+      (acc, c) => Math.max(acc, BALL_POINTS[c]),
+      0,
+    );
+
+    const wrongPotted = this.pottedBalls.filter((c) => !isBallValidOn(c));
+    const multiDifferentColors =
+      ballOn === 'any_color' && new Set(this.pottedBalls).size > 1;
+
+    let foul = false;
+    let foulReason: string | undefined;
+
+    if (this.cueBallPotted) {
+      foul = true;
+      foulReason = '白球落袋';
+    } else if (this.firstHitBall === null) {
+      foul = true;
+      foulReason = '未碰到目标球';
+    } else if (!isBallValidOn(this.firstHitBall)) {
+      foul = true;
+      foulReason = `先碰${BALL_PALETTE[this.firstHitBall].label}`;
+    } else if (wrongPotted.length > 0) {
+      foul = true;
+      foulReason = `误进${BALL_PALETTE[wrongPotted[0]].label}`;
+    } else if (multiDifferentColors) {
+      foul = true;
+      foulReason = '同时打进多颗彩球';
+    }
+
+    const foulPoints = foul
+      ? Math.max(4, ballOnValue, firstHitValue, maxPottedValue)
+      : 0;
+
+    const validPotted = this.pottedBalls.filter((c) => isBallValidOn(c));
+    const pointsScored = foul
+      ? 0
+      : validPotted.reduce((sum, c) => sum + BALL_POINTS[c], 0);
 
     return {
       firstHitBall: this.firstHitBall,
       pottedBalls: [...this.pottedBalls],
       cueBallPotted: this.cueBallPotted,
-      targetPotted: targetPotted && !this.cueBallPotted,
+      targetPotted: !foul && validPotted.length > 0,
       foul,
+      pointsScored,
+      foulPoints,
+      foulReason,
       cushionHits: this.cushionHits,
       cueBallFinalX: cue?.x ?? PLAY_AREA.left + PLAY_AREA.width * 0.3,
       cueBallFinalY: cue?.y ?? PLAY_AREA.top + PLAY_AREA.height * 0.5,
     };
+  }
+
+  /**
+   * 遵循斯诺克规则：只要台面仍有红球，落袋的彩球立即放回官方置球点（若点位被占则微偏移空位）
+   */
+  respotPottedColors(): void {
+    const redsRemaining = this.balls.some((b) => b.color === 'red' && !b.potted);
+    if (!redsRemaining) return;
+
+    for (const b of this.balls) {
+      if (b.color === 'cue' || b.color === 'red' || !b.potted) continue;
+      const spotNorm = OFFICIAL_COLOR_SPOTS[b.color];
+      const spotWorld = normToWorld(spotNorm.x, spotNorm.y);
+      let rx = spotWorld.x;
+      const ry = spotWorld.y;
+
+      // 若原置球点被其他球占住，沿水平方向微找最近空位避免重叠
+      for (let tries = 0; tries < 10; tries++) {
+        const occupied = this.balls.some(
+          (other) =>
+            other.id !== b.id &&
+            !other.potted &&
+            Math.hypot(other.x - rx, other.y - ry) < BALL_RADIUS * 2.1,
+        );
+        if (!occupied) break;
+        rx -= BALL_RADIUS * 2.2;
+      }
+
+      b.potted = false;
+      b.x = rx;
+      b.y = ry;
+      b.vx = 0;
+      b.vy = 0;
+    }
   }
 }
 
@@ -412,6 +523,8 @@ export function computeAimGuide(
 
   let objectPathEnd: { x: number; y: number } | undefined;
   let cushionBounceEnd: { x: number; y: number } | undefined;
+  let bounceHitBallId: string | null = null;
+  let bounceHitIsTarget = false;
 
   if (hitBall) {
     const odx = hitBall.x - impactX;
@@ -423,38 +536,55 @@ export function computeAimGuide(
       y: hitBall.y + (ody / olen) * previewLen,
     };
   } else if (showOneCushion && railT < maxLength) {
-    // 计算一库反弹路径（帮助塞尔比解球模式）
-    const rdx = hitVerticalRail ? -dx : dx;
-    const rdy = hitVerticalRail ? dy : -dy;
-    const remLen = 460;
-    let bounceT = remLen;
+    // 袋口缺口处不绘制假反弹线（真实物理中白球会直接落袋）
+    const hitsPocketMouth = POCKETS.some(
+      (p) => Math.hypot(impactX - p.x, impactY - p.y) < p.radius * 1.25,
+    );
 
-    // 检查反弹线上是否命中球
-    for (const b of balls) {
-      if (b.color === 'cue' || b.potted) continue;
-      const ocx = b.x - impactX;
-      const ocy = b.y - impactY;
-      const proj = ocx * rdx + ocy * rdy;
-      if (proj <= 0) continue;
-      const perpSq = ocx * ocx + ocy * ocy - proj * proj;
-      if (perpSq >= combinedR * combinedR) continue;
-      const thc = Math.sqrt(combinedR * combinedR - perpSq);
-      const t = proj - thc;
-      if (t > 0 && t < bounceT) {
-        bounceT = t;
+    if (!hitsPocketMouth) {
+      // 严格与 SnookerPhysicsWorld.step() 一致：法向速度 * RAIL_RESTITUTION (0.82)，切向速度不变
+      const rdxRaw = hitVerticalRail ? -dx * RAIL_RESTITUTION : dx;
+      const rdyRaw = hitVerticalRail ? dy : -dy * RAIL_RESTITUTION;
+      const rLen = Math.hypot(rdxRaw, rdyRaw) || 1;
+      const rdx = rdxRaw / rLen;
+      const rdy = rdyRaw / rLen;
+
+      const remLen = 960;
+      let bounceT = remLen;
+
+      // 先裁切到第二条库边
+      if (rdx < -1e-6) bounceT = Math.min(bounceT, (minX - impactX) / rdx);
+      if (rdx > 1e-6) bounceT = Math.min(bounceT, (maxX - impactX) / rdx);
+      if (rdy < -1e-6) bounceT = Math.min(bounceT, (minY - impactY) / rdy);
+      if (rdy > 1e-6) bounceT = Math.min(bounceT, (maxY - impactY) / rdy);
+
+      // 检查一库反弹线上是否命中球（取最近的一颗）
+      let bouncedBall: SimBall | null = null;
+      for (const b of balls) {
+        if (b.color === 'cue' || b.potted) continue;
+        const ocx = b.x - impactX;
+        const ocy = b.y - impactY;
+        const proj = ocx * rdx + ocy * rdy;
+        if (proj <= 0) continue;
+        const perpSq = ocx * ocx + ocy * ocy - proj * proj;
+        if (perpSq >= combinedR * combinedR) continue;
+        const thc = Math.sqrt(combinedR * combinedR - perpSq);
+        const t = proj - thc;
+        if (t > 0 && t < bounceT) {
+          bounceT = t;
+          bouncedBall = b;
+        }
+      }
+
+      const bEndX = impactX + rdx * Math.max(0, bounceT);
+      const bEndY = impactY + rdy * Math.max(0, bounceT);
+      cushionBounceEnd = { x: bEndX, y: bEndY };
+
+      if (bouncedBall) {
+        bounceHitBallId = bouncedBall.id;
+        bounceHitIsTarget = bouncedBall.isTarget;
       }
     }
-
-    // 也裁切到第二条库边
-    if (rdx < -1e-6) bounceT = Math.min(bounceT, (minX - impactX) / rdx);
-    if (rdx > 1e-6) bounceT = Math.min(bounceT, (maxX - impactX) / rdx);
-    if (rdy < -1e-6) bounceT = Math.min(bounceT, (minY - impactY) / rdy);
-    if (rdy > 1e-6) bounceT = Math.min(bounceT, (maxY - impactY) / rdy);
-
-    cushionBounceEnd = {
-      x: impactX + rdx * Math.max(0, bounceT),
-      y: impactY + rdy * Math.max(0, bounceT),
-    };
   }
 
   return {
@@ -464,6 +594,8 @@ export function computeAimGuide(
     hitBallColor: hitBall && hitBall.color !== 'cue' ? hitBall.color : null,
     objectPathEnd,
     cushionBounceEnd,
+    bounceHitBallId,
+    bounceHitIsTarget,
     isBlockedByNonTarget: Boolean(hitBall && !hitBall.isTarget),
   };
 }

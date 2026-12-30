@@ -9,25 +9,27 @@ export interface StockItem {
   rank: number;
   price: number;
   effect: string;
+  turnAp: number;
 }
 
-function gear(id:string, slot:RelicSlot, name:string, rank:number, effect:string): StockItem {
-  return { id, slot, name, rank, effect, price:[20,35,50,75][rank] };
+function gear(id:string, slot:RelicSlot, name:string, rank:number, effect:string, turnAp=0): StockItem {
+  const description = turnAp ? '每回合行动点 +'+turnAp+'，'+effect : effect;
+  return { id, slot, name, rank, effect:description, turnAp, price:[20,35,50,75][rank] };
 }
 
 export const stock = [
   gear('relay_tip','tip','接力皮头',0,'每次进彩球追加 8 伤害'),
-  gear('spring_butt','butt','弹簧后把',0,'使用 Q 技能时获得 6 护盾'),
+  gear('spring_butt','butt','弹簧后把',0,'凝神时获得 6 护盾',1),
   gear('catch_glove','glove','接球手套',0,'连续打出同袋牌时，获得 8 专注并抽 1 张'),
   gear('frost','tip','霜纹皮头',0,'打出原费为 1 的进攻牌时获得 4 护盾'),
-  gear('shatter','tip','裂石皮头',1,'原费 2 的进攻牌先削去对手 10 护盾'),
+  gear('shatter','tip','裂石皮头',1,'消耗至少 2 点的进攻牌先削去对手 10 护盾'),
   gear('echo','tip','回声皮头',2,'每回合首次低杆进彩球，额外触发一次彩球特效'),
   gear('ember','tip','余烬皮头',3,'每回合第三颗及以后的进球追加 18 伤害'),
   gear('guide','shaft','引路前节',0,'每回合第一颗红球提供 8 专注'),
   gear('prism','shaft','折光前节',1,'翻袋进球获得 12 专注'),
   gear('bow','shaft','长弓前节',2,'长台进球追加 16 伤害'),
   gear('tide','shaft','潮汐前节',1,'低杆进球获得 8 护盾'),
-  gear('rail','shaft','双轨前节',3,'每回合首次翻袋进球返还 1 精力并抽 1 张'),
+  gear('rail','shaft','双轨前节',3,'每回合首次翻袋进球返还 1 行动点并抽 1 张'),
   gear('oak','butt','白橡后把',0,'开战获得 12 护盾'),
   gear('iron','butt','铁壁后把',2,'进攻前护盾至少为 8 时追加 12 伤害'),
   gear('heavy','butt','沉铅后把',1,'每次防守额外获得 5 护盾'),
@@ -36,27 +38,35 @@ export const stock = [
   gear('mist','chalk','薄雾巧粉',0,'使用巧粉牌时获得 6 专注'),
   gear('amber','chalk','琥珀方块',1,'使用巧粉牌时获得 8 护盾'),
   gear('flame','chalk','蓝焰方块',2,'每回合首次使用巧粉牌，下一次进攻追加 20 伤害'),
-  gear('star','chalk','星尘巧粉',3,'每回合首次使用巧粉牌返还 1 精力'),
+  gear('star','chalk','星尘巧粉',3,'每回合首次使用巧粉牌返还 1 行动点'),
   gear('soft','glove','软革手套',0,'轻推进球获得 6 专注'),
-  gear('silk','glove','丝绒手套',1,'每回合首次防守抽 1 张'),
-  gear('night','glove','夜行手套',2,'每回合首次进黑球返还 1 精力'),
+  gear('silk','glove','丝绒手套',1,'每回合首次防守抽 1 张',1),
+  gear('night','glove','夜行手套',2,'每回合首次进黑球返还 1 行动点'),
   gear('dealer','glove','发牌手套',3,'每回合多发 1 张牌'),
   gear('counter','charm','老旧计分器',0,'每颗进球按本回合此前进球数追加 3 倍该数的伤害'),
   gear('coin','charm','幸运便士',1,'卡牌战胜利额外获得 10 金币'),
   gear('rose','charm','铜玫瑰',1,'进绿球时额外恢复 5 生命'),
-  gear('lamp','charm','午夜铜灯',2,'每回合开始获得 10 专注'),
+  gear('lamp','charm','午夜铜灯',2,'回合开始获得 10 专注',1),
   gear('watch','charm','黑色怀表',3,'每场可撤回一次本回合的出牌，生命归零后失效'),
 ];
 
-export interface Wallet { coins:number; items:string[] }
+export const slotList = Object.keys(slots) as RelicSlot[];
+export interface Wallet { coins:number; items:string[]; emptySlots?:RelicSlot[] }
 export const storageKey = 'midnight147.tavern.v1';
 const byId = new Map(stock.map(item => [item.id,item]));
+
+export const baseAp = 5;
+export function turnPoints(gear:readonly string[]) {
+  return stock.reduce((total,item)=>total+(gear.includes(item.id)?item.turnAp:0),baseAp);
+}
 
 export function loadWallet(): Wallet {
   try {
     const data = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
     if (Number.isSafeInteger(data?.coins) && data.coins >= 0 && Array.isArray(data.items)) {
-      return { coins:data.coins, items:[...new Set<string>(data.items)].filter(id => byId.has(id)) };
+      const items = [...new Set<string>(data.items)].filter(id => byId.has(id));
+      const emptySlots = slotList.filter(key => Array.isArray(data.emptySlots) && data.emptySlots.includes(key));
+      return { coins:data.coins, items, emptySlots };
     }
   } catch {
     // Storage can be unavailable in private browsing.
@@ -64,19 +74,34 @@ export function loadWallet(): Wallet {
   return { coins:30, items:[] };
 }
 
-// The last item in each slot is equipped. Old saves had at most one per slot.
+// Older saves use inventory order. Explicitly cleared slots stay empty across reloads.
 export function equipped(w:Wallet, slot:RelicSlot) {
+  if (w.emptySlots?.includes(slot)) return undefined;
   return byId.get([...w.items].reverse().find(id => byId.get(id)?.slot === slot) ?? '');
 }
 export function loadout(w:Wallet) {
-  return stock.filter(item => equipped(w,item.slot) === item).map(item => item.id);
+  return slotList.flatMap(slot => equipped(w,slot)?.id ?? []);
+}
+export function unequip(w:Wallet, slot:RelicSlot):Wallet {
+  if (!equipped(w,slot)) return w;
+  return {...w, emptySlots:[...(w.emptySlots??[]),slot]};
 }
 export function equip(w:Wallet, item:StockItem):Wallet {
-  return { ...w, items:[...w.items.filter(id => id !== item.id), item.id] };
+  if (!w.items.includes(item.id) || equipped(w,item.slot)===item) return w;
+  const next = {...w, items:[...w.items.filter(id => id !== item.id), item.id]};
+  if (w.emptySlots?.includes(item.slot)) next.emptySlots = w.emptySlots.filter(slot => slot!==item.slot);
+  return next;
+}
+export function acquire(w:Wallet, item:StockItem, wear=true):Wallet {
+  if (w.items.includes(item.id)) return w;
+  const added = {...w, items:[item.id, ...w.items]};
+  if (wear) return equip(added,item);
+  // A drop enters the bag without silently changing even a previously empty slot.
+  return equipped(w,item.slot) ? added : unequip(added,item.slot);
 }
 export function buy(w:Wallet, item:StockItem):Wallet {
   if (w.coins < item.price || w.items.includes(item.id)) return w;
-  return equip({ ...w, coins:w.coins-item.price },item);
+  return acquire({ ...w, coins:w.coins-item.price },item);
 }
 
 export function loot(w:Wallet, count:number, random = Math.random) {

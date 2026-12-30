@@ -4,6 +4,7 @@
   --bar: clamp(40px, 6.3dvh, 64px);
   min-height: 100dvh;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   background: #070912;
   color: #fff1d9;

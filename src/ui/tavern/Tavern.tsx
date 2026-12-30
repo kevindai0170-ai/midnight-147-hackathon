@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadWallet, storageKey } from '../../core/tavernShop';
-import { Shop } from './Equipment';
+import { Shop, type SlotPicker } from './Equipment';
+import { ClubRoom, type RoomTab } from './ClubRoom';
 import { Battle } from './Battle';
-import { Match } from './Match';
+import { Match, loadProgress } from './Match';
+import { progressKey } from './levels';
+import { FirstMatch } from './FirstMatch';
 import { startScene } from './scene';
 import type { Player } from './sprites';
 import { entrance, height, width, type Resident } from './world';
 import './tavern.css';
+import './landscape.css';
 
-type Screen = 'battle' | 'hall' | 'shop' | 'match' | Resident;
+type Screen = RoomTab | 'locker-shop' | 'battle' | 'hall' | 'shop' | 'match' | 'williams' | Resident;
 
 export function Tavern() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -24,6 +28,14 @@ export function Tavern() {
     setScreen(npc);
   }, []);
   const [wallet, setWallet] = useState(loadWallet);
+  const [cleared, setCleared] = useState(loadProgress);
+  function winFirstMatch() {
+    const next = new Set([...cleared, ...loadProgress(), 'williams']);
+    setCleared(next);
+    try { localStorage.setItem(progressKey, JSON.stringify([...next])); }
+    catch { setTemporary(true); }
+  }
+  const [slot,setSlot] = useState<SlotPicker['slot']>('tip');
   const [temporary, setTemporary] = useState(false);
   const hall = screen === 'hall';
   const speaker = typeof screen === 'object' ? screen : undefined;
@@ -43,7 +55,10 @@ export function Tavern() {
   useEffect(() => {
     function key(event: KeyboardEvent) {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.code === 'Escape') setScreen('hall');
+      if (screen==='williams' || document.querySelector('dialog[open]')) return;
+      if (event.code === 'Escape') setScreen(screen === 'locker-shop' ? 'locker' : 'hall');
+      if (screen === 'hall' && event.code === 'KeyB') setScreen('locker');
+      if (screen === 'hall' && event.code === 'KeyC') setScreen('book');
       if (speaker && event.code === 'KeyE') {
         event.preventDefault();
         setScreen(speaker.destination ?? 'hall');
@@ -51,15 +66,21 @@ export function Tavern() {
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [speaker]);
+  }, [screen, speaker]);
 
   const leave = () => setScreen('hall');
   return (
     <main className="night">
-      {screen === 'battle' ? (
+      {screen === 'book' || screen === 'locker' ? (
+        <ClubRoom slot={slot} setSlot={setSlot} wallet={wallet} update={setWallet} leave={leave} temporary={temporary} tab={screen}
+          switchTab={setScreen} battle={() => setScreen('battle')} shop={() => setScreen('locker-shop')} />
+      ) : screen === 'battle' ? (
         <Battle wallet={wallet} update={setWallet} leave={leave} temporary={temporary} shop={() => setScreen('shop')} />
       ) : screen === 'match' ? (
-        <Match leave={leave} />
+        <Match leave={leave} cleared={cleared} challenge={()=>setScreen('williams')} />
+      ) : screen === 'williams' ? (
+        <FirstMatch wallet={wallet} update={setWallet} temporary={temporary}
+          leave={()=>setScreen('match')} win={winFirstMatch} />
       ) : (
         <div className="night-frame">
           <div className="night-room">
@@ -77,6 +98,10 @@ export function Tavern() {
               <span><kbd>E</kbd> {near ? '与 ' + near.name + ' 对话' : '靠近交谈'}</span>
               <span className="night-touch">点地面移动 · 点人物交谈</span>
             </div>
+            {hall && <nav aria-label="备战" className="hall-tools">
+              <button onClick={() => setScreen('locker')}><kbd>B</kbd> 装备</button>
+              <button onClick={() => setScreen('book')}><kbd>C</kbd> 牌册</button>
+            </nav>}
             <div className="night-wallet"><time>23:00</time> <span aria-label="金币">◆ {String(wallet.coins).padStart(3, '0')}</span></div>
           </section>
           {speaker && <div className={'night-shade speech ' + (speaker.y > 625 ? 'above' : '')}>
@@ -93,7 +118,9 @@ export function Tavern() {
               </footer>
             </section>
           </div>}
-          {screen === 'shop' && <Shop wallet={wallet} update={setWallet} leave={leave} temporary={temporary} />}
+          {(screen === 'shop' || screen === 'locker-shop') &&
+            <Shop slot={slot} setSlot={setSlot} wallet={wallet} update={setWallet} leave={leave} temporary={temporary}
+              locker={() => setScreen('locker')} />}
         </div>
       )}
     </main>
