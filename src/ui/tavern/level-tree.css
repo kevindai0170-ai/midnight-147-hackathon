@@ -197,6 +197,12 @@
   letter-spacing: .06em;
 }
 .route-node.open .route-name { background: #492923; }
+.route-node.locked .route-name {
+  min-width: 88%;
+  text-align: center;
+  letter-spacing: .15em;
+  text-indent: .15em;
+}
 .route-node .route-badge {
   position: absolute;
   width: 41%;
@@ -352,15 +358,31 @@
 .rival-stats dd { display: flex; justify-content: center; gap: 5%; padding-top: .48em; }
 .rival-stats i { width: 16%; height: 1em; background: #2a3a4d; }
 .rival-stats .filled { background: #6ae6ba; box-shadow: inset 0 .14em #adffda, inset 0 -.18em #379888; }
-.rival-lock {
-  display: flex;
-  align-items: baseline;
-  gap: 1.15em;
-  padding-top: 1.1em;
-  font-weight: 500;
-  line-height: 1.5;
+.rival-card.rival-locked {
+  width: min(410px, 92vw);
+  text-align: center;
 }
-.rival-lock strong { flex: none; color: var(--brass); font-weight: 800; }
+.rival-locked h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  color: var(--brass);
+  font-size: 1.18em;
+  font-weight: 800;
+  letter-spacing: .12em;
+  padding-bottom: .8em;
+  border-bottom: 1px solid #91704680;
+}
+.rival-locked .route-badge { width: 1.3em; }
+.rival-lock {
+  margin-top: 1.15em;
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.rival-locked .rival-exit { max-width: 11em; margin-inline: auto; }
 .rival-notice {
   padding-top: 1.1em;
   color: #ffd487;
@@ -383,12 +405,6 @@
   border-color: #ffda88;
   background: linear-gradient(#ffdea1 0 9%, #efb960 9% 90%, #bd7935 90%);
 }
-.rival-card .rival-start:disabled {
-  border-color: #455568;
-  background: #263446;
-  color: #a4b2c4;
-  cursor: default;
-}
 .rival-exit { flex: 1; background: #1b2638; color: #ffdda6; }
 .rival-card button:hover:enabled { filter: brightness(1.15); }
 .rival-card button:active:enabled { transform: translateY(2px); }
@@ -400,7 +416,6 @@
   .rival-identity h2 { font-size: 1.42em; }
   .rival-identity small { font-size: .76em; letter-spacing: .06em; }
   .rival-stats { gap: 3.5%; }
-  .rival-lock { gap: .75em; }
 }
 @media (max-height: 510px) {
   .rival-card { font-size: clamp(12px, min(3.62dvh, 3.8vw), 15px); width: min(445px, 92vw); }
@@ -411,6 +426,6 @@
   .rival-identity h2 { font-size: 1.52em; margin-block: .1em; }
   .rival-stats { padding-block: .58em; }
   .rival-stats dd { padding-top: .28em; }
-  .rival-lock, .rival-notice { padding-top: .7em; }
+  .rival-notice { padding-top: .7em; }
   .rival-card footer { margin-top: .8em; }
 }

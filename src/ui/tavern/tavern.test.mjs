@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
-import { levels, missingOpponents, opponent, progressKey, readProgress } from './levels.ts';
+import { levels, missingOpponents, opponent, progressKey, readProgress, unlockCondition } from './levels.ts';
 
 const available = cleared => levels.filter(node => !cleared.has(node.id) &&
   !missingOpponents(node, cleared).length).map(node => node.id);
@@ -52,6 +52,29 @@ test('奥沙利文与塞尔比可按任意顺序打，两人都通关才解锁�
   }
 });
 
+test('解锁条件只点名已露面的对手，决赛只提示还没击败的人', () => {
+  const cleared = new Set();
+  const hint = id => unlockCondition(opponent(id), cleared);
+  assert.equal(hint('williams'), null);
+  assert.equal(hint('zhao'), '击败马克·威廉姆斯');
+  assert.equal(hint('trump'), '击败下方相连的对手');
+  assert.equal(hint('ding'), '击败下方相连的两位对手');
+  cleared.add('williams');
+  for (const id of ['trump', 'wuyize', 'higgins']) assert.equal(hint(id), '击败赵心童');
+  cleared.add('zhao');
+  assert.equal(hint('selby'), '击败吴宜泽');
+  cleared.add('wuyize');
+  assert.equal(hint('ding'), '击败奥沙利文和塞尔比');
+  for (const id of ['osullivan', 'selby']) {
+    cleared.add(id);
+    assert.equal(hint('ding'), id === 'osullivan' ? '还需击败塞尔比' : '还需击败奥沙利文');
+    cleared.delete(id);
+  }
+  cleared.add('osullivan');
+  cleared.add('selby');
+  assert.equal(hint('ding'), null);
+});
+
 test('八人路线单独保存，只恢复前置齐全的胜场，忽略损坏、重复和旧记录', () => {
   assert.notEqual(progressKey, 'midnight147.break-off.v1');
   for (const raw of [null, '[', '{}', '["ding","selby","higgins","invalid"]', '["apprentice","cut","long"]']) {
@@ -64,11 +87,14 @@ test('八人路线单独保存，只恢复前置齐全的胜场，忽略损坏�
   for (let mask = 0; mask < 256; mask++) {
     const wins = ids.filter((_, i) => mask & (1 << i)).reverse();
     const cleared = readProgress(JSON.stringify(wins));
+    const hidden = levels.filter(node => missingOpponents(node, cleared).length);
     for (const node of levels) {
       assert.equal(cleared.has(node.id), wins.includes(node.id) &&
         node.requires.every(id => cleared.has(id)));
+      const hint = unlockCondition(node, cleared);
+      assert.equal(hint !== null, hidden.includes(node));
+      if (hint) assert.ok(hidden.every(other => !hint.includes(other.title)));
     }
-
   }
   assert.deepEqual([...readProgress(JSON.stringify([...ids].reverse()))], ids);
 });

@@ -44,6 +44,18 @@ export function missingOpponents(level: Level, cleared: ReadonlySet<string>) {
   return level.requires.filter(id => !cleared.has(id)).map(opponent);
 }
 
+export function unlockCondition(level: Level, cleared: ReadonlySet<string>) {
+  const missing = missingOpponents(level, cleared);
+  if (!missing.length) return null;
+
+  // A later stage must not reveal a prerequisite whose own portrait is still hidden.
+  if (missing.some(node => missingOpponents(node, cleared).length > 0)) {
+    return missing.length === 1 ? '击败下方相连的对手' : '击败下方相连的两位对手';
+  }
+  const action = missing.length < level.requires.length ? '还需击败' : '击败';
+  return action + missing.map(node => node.title).join('和');
+}
+
 export function readProgress(raw: string | null) {
   const cleared = new Set<string>();
   if (!raw) return cleared;

@@ -55,7 +55,7 @@ export function Badge({ cleared }: { cleared: boolean }) {
 
 export function LevelTree({ cleared, inspect }: TreeProps) {
   return (
-    <div className="route-board" role="group" aria-label="点击头像查看对手档案"
+    <div className="route-board" role="group" aria-label="点击头像查看对手档案或解锁条件"
       onKeyDown={event => {
         // Keep Enter and Space from reopening the last clicked portrait.
         if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
@@ -70,19 +70,20 @@ export function LevelTree({ cleared, inspect }: TreeProps) {
           </g>;
         }))}
       </svg>
-      {levels.map(node => {
+      {levels.map((node, index) => {
         const [x, y] = positions[node.id];
         const done = cleared.has(node.id);
         const locked = missingOpponents(node, cleared).length > 0;
         const status = locked ? 'locked' : done ? 'passed' : 'open';
         return <button key={node.id} type="button" data-level={node.id} tabIndex={-1}
           style={{ left: x + '%', top: y + '%' }}
-          aria-haspopup="dialog" aria-label={node.name + (locked ? ' 未解锁' : done ? ' 已通关' : ' 已解锁')}
+          aria-haspopup="dialog" aria-label={locked ? `未知对手 ${index + 1}，未解锁，查看解锁条件`
+            : node.name + (done ? ' 已通关' : ' 已解锁')}
           className={'route-node ' + status} onClick={() => inspect(node)}>
           {node.id === 'ding' && <Crown />}
           <OpponentPortrait id={node.id} locked={locked} faceLeft={x > 50} />
           {(locked || done) && <Badge cleared={done} />}
-          <span className="route-name">{node.title}</span>
+          <span className="route-name">{locked ? '???' : node.title}</span>
         </button>;
       })}
     </div>
