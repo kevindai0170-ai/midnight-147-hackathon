@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/ui/tavern/tavern.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { booths, boothRows, roundTables, entrance, nearby, residents, route, walkable } from './world.ts';
+import { booths, boothRows, roundSeats, roundTables, entrance, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 
 test('大厅人物使用独立的英文名和中文对白', () => {
@@ -34,6 +34,18 @@ test('右侧卡座两排三列，圆桌错落，中央与排间通道畅通', ()
   for (let x = 811; x < 1590; x += 5) {
     for (const y of [378, 571, 803]) assert.ok(walkable(x, y));
   }
+});
+
+test('斜放的椅子不会被穿过，六张圆桌之间仍可绕行到装备台', () => {
+  for (const [x, y] of roundSeats) assert.equal(walkable(x, y), false);
+  let start = entrance;
+  for (const [x, y] of [[491, 820], [415, 672], [281, 591], [225, 760]]) {
+    const path = route(start, { x, y });
+    assert.ok(path.every(p => walkable(p.x, p.y)));
+    start = path.at(-1);
+    assert.ok(Math.hypot(start.x - x, start.y - y) < 8);
+  }
+  assert.equal(nearby(start)?.destination, 'shop');
 });
 
 test('从入口依次拜访所有 NPC，路径不穿墙，对话对象正确', () => {

@@ -36,7 +36,7 @@ export const residents: Resident[] = [
   },
   {
     name: 'Frank Mercer', role: '老板', action: 'hat',
-    x: 108, y: 518, vest: '#84273a', hair: '#352022', approach: { x: 177, y: 519 },
+    x: 108, y: 518, vest: '#84273a', hair: '#352022', approach: { x: 117, y: 585 },
     lines: [
       '我许过诺，谁在这儿打出一杆 147，就能在招牌背面签名。梯子买了十二年，还是新的。',
       '每年克鲁斯堡一开赛，店里就多了二十位世界冠军。等我把球摆好，他们又都忙着喝茶了。',
@@ -44,7 +44,7 @@ export const residents: Resident[] = [
   },
   {
     name: 'Jack Ellis', role: '谢菲联球迷', action: 'toast',
-    x: 216, y: 452, vest: '#962e3a', hair: '#201c25', approach: { x: 170, y: 390 },
+    x: 182, y: 456, vest: '#962e3a', hair: '#201c25', approach: { x: 128, y: 409 },
     lines: [
       'George 跟我打了二十年球，唯一一次没来，是谢周三赢了德比。他说他得留在希尔斯堡，确认自己没看错。',
       '我说下回跟我去布拉莫巷看谢菲联吧。他说宁可淋两小时雨。我说，巧了，我的座位正好漏雨。',
@@ -52,7 +52,7 @@ export const residents: Resident[] = [
   },
   {
     name: 'George Turner', role: '谢周三球迷', action: 'talk',
-    x: 306, y: 452, vest: '#355fab', hair: '#b9b0a4', left: true, approach: { x: 360, y: 445 },
+    x: 267, y: 493, vest: '#355fab', hair: '#b9b0a4', left: true, approach: { x: 330, y: 478 },
     lines: [
       'Jack 说我是家里唯一走错路的人。他说得没错，那年我坐错了车，一下车就是希尔斯堡。',
       'Jack 穿着谢菲联的球衣，哪儿都敢去。唯独去我妈家得套件外衣。她也支持谢周三。',
@@ -68,7 +68,7 @@ export const residents: Resident[] = [
   },
   {
     name: 'Simon Reed', role: '记分员', action: 'think',
-    x: 488, y: 498, vest: '#303241', hair: '#17141e', approach: { x: 422, y: 506 },
+    x: 374, y: 578, vest: '#303241', hair: '#17141e', approach: { x: 306, y: 570 },
     lines: [
       '只剩最后一颗红球，落后三十四分。你打算认输？那我可先把记分牌留着。',
       '红接黑拿八分，再清六颗彩球，二十七分。正好多赢一分。现在还想认输吗？',
@@ -84,7 +84,7 @@ export const residents: Resident[] = [
   },
   {
     name: 'Graham Cook', role: '夜班司机', action: 'toast',
-    x: 695, y: 810, vest: '#1c4e65', hair: '#201c25', left: true, approach: { x: 769, y: 798 },
+    x: 696, y: 823, vest: '#1c4e65', hair: '#201c25', left: true, approach: { x: 769, y: 798 },
     lines: [
       '从希尔斯堡接了四个球迷，上车就吵谁该罚点球。车开出两条街，四个人全睡着了。',
       '每到世锦赛，我最爱接克鲁斯堡散场的客人。一路上谁也不说话，生怕我还没看录像。',
@@ -150,8 +150,17 @@ export const residents: Resident[] = [
 
 // Coordinates use the artwork's native pixels. Tables share candle and collision anchors.
 export const roundTables = [
-  [262, 410], [535, 457], [291, 565],
-  [677, 599], [386, 737], [645, 771],
+  [220, 446], [651, 404], [421, 532],
+  [582, 633], [305, 719], [647, 770],
+];
+// Chairs now face different directions. Each seat blocks only its own footprint.
+export const roundSeats = [
+  [182, 443], [267, 479], [183, 507],
+  [605, 435], [694, 395], [695, 466],
+  [374, 562], [461, 591],
+  [587, 620], [537, 682], [638, 671],
+  [267, 715], [346, 758],
+  [605, 816], [680, 763], [696, 809],
 ];
 export const boothRows = [460, 675].flatMap(y => [1036, 1265, 1497].map(x => [x, y]));
 export const booths = [[724, 217], ...boothRows];
@@ -166,7 +175,8 @@ const solids = [
   [0, 626, 204, 872], [0, 776, 258, 872], // cue rack and workshop
   ...boothRows.map(([x, y]) => [x - 123, y - 49, x + 123, y + 76]),
   [672, 843, 770, 900], [903, 843, 998, 900], [1551, 837, 1650, 900],
-  ...roundTables.map(([x, y]) => [x - 82, y + 4, x + 82, y + 63]),
+  ...roundTables.map(([x, y]) => [x - 53, y + 3, x + 53, y + 61]),
+  ...roundSeats.map(([x, y]) => [x - 36, y - 12, x + 36, y + 27]),
 ];
 
 export function walkable(x: number, y: number) {
