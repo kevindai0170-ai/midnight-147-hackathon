@@ -73,33 +73,28 @@ export function classifyPower(powerPercent: number): BreakPowerTier {
 
 /**
  * 确定性开球分支归类函数：
- * 无论玩家在 D 区如何自由选位、调力度、选九宫格打点，
- * 始终严格收敛到 ≤6 个固定分支（BRK_01 ~ BRK_06）。
+ * 已关闭击球点/杆法，由 D 区 3 分区 × 力度 2 档（3 × 2 = 6）严格一一对应 6 个固定分支。
  */
 export function resolveBreakBranch(
   dZone: DZoneRegion,
   powerPercent: number,
-  tipX: number,
-  tipY: number,
+  tipX = 0,
+  tipY = 0,
 ): BreakShotResult {
   const powerTier = classifyPower(powerPercent);
   const tipCategory = classifyTipPoint(tipX, tipY);
 
   let branchId: BreakBranchId = 'BRK_06';
 
-  if (powerTier === 'SOFT_MED' && tipCategory === 'LOW_SPIN') {
+  if (dZone === 'D_TOP' && powerTier === 'SOFT_MED') {
     branchId = 'BRK_01';
-  } else if (dZone === 'D_MID' && powerTier === 'POWER' && tipCategory === 'CENTER_TOP') {
+  } else if (dZone === 'D_MID' && powerTier === 'POWER') {
     branchId = 'BRK_02';
-  } else if (dZone === 'D_TOP' && tipCategory === 'SIDE_SPIN') {
+  } else if (dZone === 'D_TOP' && powerTier === 'POWER') {
     branchId = 'BRK_03';
-  } else if (dZone === 'D_BOT' && powerTier === 'POWER' && tipCategory !== 'LOW_SPIN') {
+  } else if (dZone === 'D_BOT' && powerTier === 'POWER') {
     branchId = 'BRK_04';
-  } else if (
-    (dZone === 'D_TOP' || dZone === 'D_BOT') &&
-    powerTier === 'SOFT_MED' &&
-    tipCategory === 'CENTER_TOP'
-  ) {
+  } else if (dZone === 'D_BOT' && powerTier === 'SOFT_MED') {
     branchId = 'BRK_05';
   } else {
     branchId = 'BRK_06';
@@ -110,8 +105,8 @@ export function resolveBreakBranch(
     dZone,
     powerPercent: Math.round(powerPercent),
     powerTier,
-    tipX,
-    tipY,
+    tipX: 0,
+    tipY: 0,
     tipCategory,
     branchId,
     branchTitle: meta.title,
