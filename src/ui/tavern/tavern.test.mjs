@@ -3,12 +3,55 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
+import { levels, lockedBy, mainLine, prepareShot, readProgress, recommended, shotPhase } from './levels.ts';
+
+test('主线按次序开放，支线可选且不会跳过下一场比赛', () => {
+  const cleared = new Set();
+  const open = () => levels.filter(node => !lockedBy(node, cleared)).map(node => node.id);
+  assert.deepEqual(open(), ['apprentice', 'cut', 'long']);
+  assert.equal(lockedBy(mainLine[2], cleared), mainLine[1]);
+  cleared.add('cut');
+  assert.equal(recommended(cleared).id, 'apprentice');
+  assert.equal(open().length, 3);
+  cleared.add('apprentice');
+  assert.equal(recommended(cleared).id, 'higgins');
+  assert.equal(open().length, 6);
+  cleared.add('higgins');
+  assert.equal(recommended(cleared).id, 'selby');
+  assert.equal(open().length, 7);
+  cleared.add('selby');
+  assert.equal(recommended(cleared).id, 'long');
+});
+
+test('读取夜赛进度会丢弃损坏、重复、未知或跳关的记录', () => {
+  for (const raw of [null, '[', '{}', '["selby","higgins","reverse","invalid"]']) {
+    assert.equal(readProgress(raw).size, 0);
+  }
+  assert.deepEqual([...readProgress('["selby","cut","apprentice","cut","guard","other"]')],
+    ['apprentice', 'cut', 'guard']);
+  const all = levels.map(level => level.id);
+  assert.deepEqual([...readProgress(JSON.stringify([...all].reverse()))], all);
+});
+
+test('两场先手开球，第二场锁定力度与打点，七个节点各用一个收官球型', () => {
+  const openings = mainLine.map(node => prepareShot(node, false));
+  assert.deepEqual(openings.map(shotPhase), ['OPENING_BREAK', 'OPENING_SECOND_SHOT', 'OPENING_BREAK']);
+  assert.deepEqual(openings.map(shot => shot.lockPowerAndSpin), [false, true, false]);
+  assert.equal(openings[1].presetId, 'stage2_second_open');
+  const finishes = levels.map(node => prepareShot(node, !node.lane));
+  assert.deepEqual(finishes.map(shot => shot.presetId), [
+    'stage1_fin_1', 'stage1_fin_2', 'stage1_fin_3',
+    'stage2_fin_1', 'stage2_fin_2', 'stage2_fin_3', 'selby_fin_1',
+  ]);
+  assert.ok(finishes.every(shot => shotPhase(shot) === 'FINISHER_SHOT' && !shot.lockPowerAndSpin));
+});
 
 test('大厅人物使用独立的英文名和中文对白', () => {
   assert.equal(new Set(residents.map(n => n.name)).size, residents.length);
   for (const npc of residents) {
     assert.match(npc.name, /^[A-Za-z]+(?: [A-Za-z]+)*$/);
-    assert.ok(npc.lines.length >= 2);
+    if (npc.destination === 'match') assert.deepEqual(npc.lines, ['试试新调的酒——The Break-off?']);
+    else assert.ok(npc.lines.length >= 2);
     assert.equal(new Set(npc.lines).size, npc.lines.length);
     for (const line of npc.lines) assert.match(line, /\p{Script=Han}/u);
   }

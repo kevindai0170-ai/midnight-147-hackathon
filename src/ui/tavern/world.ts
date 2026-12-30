@@ -22,10 +22,7 @@ export const residents: Resident[] = [
   {
     name: 'Arthur Bell', role: '酒保', action: 'polish', destination: 'match',
     x: 298, y: 222, vest: '#332434', hair: '#b9b0a4', approach: { x: 298, y: 365 },
-    lines: [
-      '北谢菲尔德这雨，等它停了再走，恐怕得在这儿吃早饭。给你开张台？',
-      '上回有人说只打一局，走的时候还替我收了牛奶。今晚也来一局？',
-    ],
+    lines: ['试试新调的酒——The Break-off?'],
   },
   {
     name: 'Ruby Shaw', role: '装备师', action: 'repair', style: 'ponytail', destination: 'shop',

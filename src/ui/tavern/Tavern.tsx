@@ -59,7 +59,7 @@ export function Tavern() {
       {screen === 'battle' ? (
         <Battle wallet={wallet} update={setWallet} leave={leave} temporary={temporary} shop={() => setScreen('shop')} />
       ) : screen === 'match' ? (
-        <Match leave={leave} reward={() => setWallet(w => ({ ...w, coins: w.coins + 10 }))} />
+        <Match leave={leave} battle={() => setScreen('battle')} reward={() => setWallet(w => ({ ...w, coins: w.coins + 10 }))} />
       ) : (
         <div className="night-frame">
           <div className="night-room">
@@ -85,11 +85,10 @@ export function Tavern() {
               <p>{line}</p>
               <footer>
                 {speaker.destination
-                  ? <button onClick={leave}>先逛逛 <kbd>Esc</kbd></button>
+                  ? <button onClick={leave}>先逛逛 <kbd aria-hidden="true">Esc</kbd></button>
                   : <button onClick={() => talk(speaker)}>再聊聊</button>}
-                {speaker.destination === 'match' && <button onClick={() => setScreen('battle')}>卡牌对战</button>}
                 <button className="primary" autoFocus onClick={() => setScreen(speaker.destination ?? 'hall')}>
-                  {speaker.destination === 'match' ? '球桌练习' : speaker.destination === 'shop' ? '进入商店' : '结束交谈'} <kbd>E</kbd>
+                  {speaker.destination === 'match' ? '来一杯' : speaker.destination === 'shop' ? '进入商店' : '结束交谈'} <kbd aria-hidden="true">E</kbd>
                 </button>
               </footer>
             </section>
