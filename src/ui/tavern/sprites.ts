@@ -4,6 +4,7 @@ type Context = CanvasRenderingContext2D;
 export interface Player extends Point {
   facing: 'up' | 'down' | 'left' | 'right';
   stride: number;
+  follow?: boolean;
 }
 
 const ink = '#100e17';
@@ -28,7 +29,8 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
   const phase = (Math.sin(t * (1.9 + actor.x % 7 * 0.06)) + 1) / 2;
   const gesture = Math.round(phase ** 3 * 4);
   const step = player ? Math.round(2 * Math.sin(actor.stride)) : 0;
-  const scale = seated ? 4.2 : 4.8;
+  // At room scale a seated guest fits a single 44px chair.
+  const scale = seated ? 3 : 3.6;
   const box = (x: number, y: number, w: number, h: number, color: string) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);

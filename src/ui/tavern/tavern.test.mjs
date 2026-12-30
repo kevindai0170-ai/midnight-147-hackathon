@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/ui/tavern/tavern.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entrance, nearby, residents, route, walkable } from './world.ts';
+import { booths, boothRows, roundTables, entrance, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 
 test('大厅人物使用独立的英文名和中文对白', () => {
@@ -18,8 +18,21 @@ test('大厅人物使用独立的英文名和中文对白', () => {
 test('入口和球桌边不会误触对话，家具不能穿过', () => {
   assert.equal(nearby(entrance), undefined);
   assert.equal(nearby({ x: 1490, y: 350 }), undefined);
-  for (const [x, y] of [[330, 280], [1040, 350], [395, 685], [1290, 558], [1190, 720], [180, 785]]) {
+  for (const [x, y] of [[330, 280], [1290, 260], [905, 245], [1516, 323], [180, 785]]) {
     assert.equal(walkable(x, y), false);
+  }
+});
+
+test('右侧卡座两排三列，圆桌错落，中央与排间通道畅通', () => {
+  assert.equal(boothRows.length, 6);
+  assert.equal(new Set(boothRows.map(([x]) => x)).size, 3);
+  assert.equal(new Set(boothRows.map(([, y]) => y)).size, 2);
+  assert.equal(roundTables.length, 6);
+  assert.equal(new Set(roundTables.map(([, y]) => y)).size, roundTables.length);
+  for (const [x, y] of [...booths, ...roundTables]) assert.equal(walkable(x, y + 15), false);
+  for (let y = 325; y <= entrance.y; y += 5) assert.ok(walkable(entrance.x, y));
+  for (let x = 811; x < 1590; x += 5) {
+    for (const y of [378, 571, 803]) assert.ok(walkable(x, y));
   }
 });
 
