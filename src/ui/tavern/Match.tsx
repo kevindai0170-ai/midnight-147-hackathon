@@ -1,120 +1,95 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PhysicsShotRequest, PhysicsShotResult } from '../../shared/types';
-import { TableStage } from '../../table/TableStage';
-import { LevelTree } from './LevelTree';
-import { lockedBy, mainLine, prepareShot, progressKey, readProgress, recommended, shotPhase } from './levels';
+import { Badge, LevelTree } from './LevelTree';
+import { missingOpponents, progressKey, readProgress, type Level } from './levels';
+import { OpponentPortrait } from './OpponentPortrait';
+import './level-tree.css';
 
-interface MatchProps {
-  leave: () => void;
-  battle: () => void;
-  reward: () => void;
-}
-
-// Keep progress across visits to the bar even if the browser denies storage.
-let temporaryProgress: Set<string> | undefined;
 function loadProgress() {
-  if (temporaryProgress) return temporaryProgress;
   try { return readProgress(localStorage.getItem(progressKey)); }
   catch { return new Set<string>(); }
 }
 
-export function Match({ leave, battle, reward }: MatchProps) {
-  const [cleared, setCleared] = useState(loadProgress);
-  const [level, select] = useState(() => recommended(cleared));
-  const [shot, setShot] = useState<PhysicsShotRequest>();
-  const [result, setResult] = useState<PhysicsShotResult>();
-  const pending = useRef<PhysicsShotRequest | undefined>(undefined);
-  const finish = shot?.mode === 'finisher_shot';
-  const won = finish && result?.potted && !result.foul;
+const attributes = ['进攻', '防守', '走位', '旋转', '解球'];
 
-  function start(finalShot: boolean) {
-    if (lockedBy(level, cleared)) return;
-    const request = prepareShot(level, finalShot);
-    pending.current = request;
-    setResult(undefined);
-    setShot(request);
-  }
+interface CardProps {
+  cleared: ReadonlySet<string>;
+  level: Level;
+  close: () => void;
+}
 
-  function complete(outcome: PhysicsShotResult) {
-    if (!shot || pending.current !== shot || outcome.requestId !== shot.requestId) return;
-    pending.current = undefined;
-    setResult(outcome);
-    if (!finish || !outcome.potted || outcome.foul) return;
-    const next = new Set(cleared).add(level.id);
-    setCleared(next);
-    try {
-      localStorage.setItem(progressKey, JSON.stringify([...next]));
-      temporaryProgress = undefined;
-    } catch { temporaryProgress = next; }
-    reward();
-  }
-
-  function backToMap() {
-    pending.current = undefined;
-    setShot(undefined);
-    setResult(undefined);
-  }
+function OpponentCard({ level, cleared, close }: CardProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const missing = missingOpponents(level, cleared);
+  const locked = missing.length > 0;
+  const done = cleared.has(level.id);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    if (!shot) return;
-    // Escape unwinds one screen at a time, before the hall shortcut sees it.
-    function back(event: KeyboardEvent) {
-      if (event.code !== 'Escape') return;
-      event.stopPropagation();
-      if (!event.repeat) backToMap();
-    }
-    window.addEventListener('keydown', back, true);
-    return () => window.removeEventListener('keydown', back, true);
-  }, [shot]);
+    const panel = dialog.current!;
+    panel.showModal();
+    return () => panel.close();
+  }, []);
 
-  if (!shot) return (
-    <LevelTree level={level} select={select} cleared={cleared} temporary={!!temporaryProgress}
-      start={() => start(false)} leave={leave} battle={battle} />
-  );
-  const next = recommended(cleared);
-  function resultTitle(outcome: PhysicsShotResult) {
-    if (won) return '通关！ +10 金币';
-    if (finish) return outcome.foul ? '击球犯规' : '这杆没进';
-    return outcome.breakResult?.branchTitle ?? (outcome.potted && !outcome.foul ? '接球得手' : '接球结束');
-  }
-
-  function resultMessage() {
-    if (!finish) return '开局完成，接下来是收官一杆。';
-    if (result?.foul) return '这一杆犯规了，重新摆球再试一次吧。';
-    if (!won) return '调整瞄准角度，再试一次吧。';
-    if (level === mainLine.at(-1)) return '最后一颗红球落袋，三场主线全部通关！';
-    if (level.lane || next.lane || cleared.has(next.id)) return '红球落袋，酒保已把奖金放到你的账上。';
-    return '红球落袋！下一站，' + next.title + '。';
-  }
-  return (
-    <section className="night-match" aria-label="雨夜球局">
+  return <dialog ref={dialog} className="rival-card" aria-labelledby="rival-name"
+    onCancel={close} onKeyDown={event => {
+      if (event.key === 'Escape') event.stopPropagation();
+      if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+    }}
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <article>
       <header>
-        <h1>{level.title}<small>{level.lane ? '支线挑战' : '第 ' + level.stage + ' 关'}</small></h1>
-        <button onClick={backToMap}>返回选关 <kbd>Esc</kbd></button>
+        <span>{level.id === 'ding' ? '决胜局' : '对手档案'}</span>
+        <span className={locked ? 'locked' : 'available'}>
+          {(locked || done) && <Badge cleared={done} />}
+          {locked ? '未解锁' : done ? '已通关' : '已解锁'}
+        </span>
       </header>
-      <TableStage key={shot.requestId} phase={shotPhase(shot)}
-        redsLeft={shot.mode === 'break_free' ? 15 : 1} pendingShot={result ? undefined : shot}
-        onAnimComplete={() => {}} onShotComplete={complete} />
-      {result && <div className="night-shade">
-        <section role="dialog" aria-modal="true" aria-label="击球结果" className="night-panel">
-          <h2>{resultTitle(result)}</h2>
-          <p>{resultMessage()}</p>
-          <footer>
-            {won ? <>
-              <button onClick={() => start(false)}>再开一局</button>
-              <button className="primary" autoFocus onClick={() => {
-                select(next);
-                backToMap();
-              }}>返回选关</button>
-            </> : <>
-              <button onClick={backToMap}>返回选关</button>
-              <button className="primary" autoFocus onClick={() => start(true)}>
-                {finish ? '重新摆球' : '挑战收官'}
-              </button>
-            </>}
-          </footer>
-        </section>
-      </div>}
-    </section>
-  );
+      <div className="rival-identity">
+        <OpponentPortrait id={level.id} locked={locked} />
+        <div>
+          <p>{level.nickname}<i aria-hidden="true" />{level.style}</p>
+          <h2 id="rival-name">{level.name}</h2>
+          <small lang="en">{level.english}</small>
+        </div>
+      </div>
+      <dl className="rival-stats">
+        {attributes.map((label, index) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd aria-label={level.ratings[index] + ' / 5'}>
+              {[1, 2, 3, 4, 5].map(point =>
+                <i key={point} className={point <= level.ratings[index] ? 'filled' : undefined} />)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {locked && <p className="rival-lock">
+        <strong>还需击败</strong>{missing.map(node => node.title).join('、')}
+      </p>}
+      {pending && <p className="rival-notice" role="status">本关玩法待开放</p>}
+      <footer>
+        <button className="rival-start" disabled={locked} onClick={() => setPending(true)}>开始挑战</button>
+        <button className="rival-exit" onClick={close}>退出</button>
+      </footer>
+    </article>
+  </dialog>;
+}
+
+export function Match({ leave }: { leave: () => void }) {
+  const [cleared] = useState(loadProgress);
+  const [inspecting, setInspecting] = useState<Level>();
+
+  return <section className="level-tree" aria-label="夜赛选关">
+    <div className="break-view" aria-hidden="true" />
+    <header className="route-header">
+      <button onClick={leave}><span aria-hidden="true">‹</span> 返回酒馆 <kbd>Esc</kbd></button>
+      <div className="route-title">
+        <span>THE BREAK-OFF</span>
+        <h1>夜赛选关</h1>
+      </div>
+    </header>
+    <LevelTree cleared={cleared} inspect={setInspecting} />
+    {inspecting && <OpponentCard level={inspecting} cleared={cleared}
+      close={() => setInspecting(undefined)} />}
+  </section>;
 }

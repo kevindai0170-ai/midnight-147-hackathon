@@ -3,47 +3,74 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
-import { levels, lockedBy, mainLine, prepareShot, readProgress, recommended, shotPhase } from './levels.ts';
+import { levels, missingOpponents, opponent, progressKey, readProgress } from './levels.ts';
 
-test('主线按次序开放，支线可选且不会跳过下一场比赛', () => {
-  const cleared = new Set();
-  const open = () => levels.filter(node => !lockedBy(node, cleared)).map(node => node.id);
-  assert.deepEqual(open(), ['apprentice', 'cut', 'long']);
-  assert.equal(lockedBy(mainLine[2], cleared), mainLine[1]);
-  cleared.add('cut');
-  assert.equal(recommended(cleared).id, 'apprentice');
-  assert.equal(open().length, 3);
-  cleared.add('apprentice');
-  assert.equal(recommended(cleared).id, 'higgins');
-  assert.equal(open().length, 6);
-  cleared.add('higgins');
-  assert.equal(recommended(cleared).id, 'selby');
-  assert.equal(open().length, 7);
-  cleared.add('selby');
-  assert.equal(recommended(cleared).id, 'long');
+const available = cleared => levels.filter(node => !cleared.has(node.id) &&
+  !missingOpponents(node, cleared).length).map(node => node.id);
+
+test('每位对手有独立的中英文姓名、称号、打法与五项属性', () => {
+  for (const key of ['name', 'english', 'nickname', 'style']) {
+    const values = levels.map(node => node[key].trim());
+    assert.ok(values.every(Boolean));
+    assert.equal(new Set(values).size, 8);
+  }
+  for (const node of levels) {
+    assert.equal(node.ratings.length, 5);
+    assert.ok(node.ratings.every(value => Number.isInteger(value) && value >= 1 && value <= 5));
+  }
+  assert.deepEqual(opponent('wuyize').ratings, [5, 2, 5, 4, 3]);
 });
 
-test('读取夜赛进度会丢弃损坏、重复、未知或跳关的记录', () => {
-  for (const raw of [null, '[', '{}', '["selby","higgins","reverse","invalid"]']) {
+test('威廉姆斯是唯一入口，打完赵心童同时开放三位对手', () => {
+  const cleared = new Set();
+  assert.deepEqual(available(cleared), ['williams']);
+  cleared.add('williams');
+  assert.deepEqual(available(cleared), ['zhao']);
+  cleared.add('zhao');
+  assert.deepEqual(available(cleared), ['trump', 'wuyize', 'higgins']);
+  assert.deepEqual(missingOpponents(opponent('osullivan'), cleared), [opponent('wuyize')]);
+  assert.deepEqual(missingOpponents(opponent('selby'), cleared), [opponent('wuyize')]);
+
+  cleared.add('trump');
+  cleared.add('higgins');
+  assert.deepEqual(available(cleared), ['wuyize']);
+  cleared.add('wuyize');
+  assert.deepEqual(available(cleared), ['osullivan', 'selby']);
+});
+
+test('奥沙利文与塞尔比可按任意顺序打，两人都通关才解锁丁俊晖，旁支不影响决赛', () => {
+  const final = opponent('ding');
+  for (const [first, second] of [['osullivan', 'selby'], ['selby', 'osullivan']]) {
+    const cleared = new Set(['williams', 'zhao', 'wuyize']);
+    assert.deepEqual(missingOpponents(final, cleared).map(node => node.id), ['osullivan', 'selby']);
+    cleared.add(first);
+    assert.deepEqual(missingOpponents(final, cleared).map(node => node.id), [second]);
+    cleared.add(second);
+    assert.deepEqual(missingOpponents(final, cleared), []);
+    cleared.add('ding');
+    assert.deepEqual(available(cleared), ['trump', 'higgins']);
+  }
+});
+
+test('八人路线单独保存，只恢复前置齐全的胜场，忽略损坏、重复和旧记录', () => {
+  assert.notEqual(progressKey, 'midnight147.break-off.v1');
+  for (const raw of [null, '[', '{}', '["ding","selby","higgins","invalid"]', '["apprentice","cut","long"]']) {
     assert.equal(readProgress(raw).size, 0);
   }
-  assert.deepEqual([...readProgress('["selby","cut","apprentice","cut","guard","other"]')],
-    ['apprentice', 'cut', 'guard']);
-  const all = levels.map(level => level.id);
-  assert.deepEqual([...readProgress(JSON.stringify([...all].reverse()))], all);
-});
+  assert.deepEqual([...readProgress('["ding","williams","zhao","zhao","trump","selby"]')],
+    ['williams', 'zhao', 'trump']);
+  const ids = levels.map(node => node.id);
+  assert.equal(new Set(ids).size, 8);
+  for (let mask = 0; mask < 256; mask++) {
+    const wins = ids.filter((_, i) => mask & (1 << i)).reverse();
+    const cleared = readProgress(JSON.stringify(wins));
+    for (const node of levels) {
+      assert.equal(cleared.has(node.id), wins.includes(node.id) &&
+        node.requires.every(id => cleared.has(id)));
+    }
 
-test('两场先手开球，第二场锁定力度与打点，七个节点各用一个收官球型', () => {
-  const openings = mainLine.map(node => prepareShot(node, false));
-  assert.deepEqual(openings.map(shotPhase), ['OPENING_BREAK', 'OPENING_SECOND_SHOT', 'OPENING_BREAK']);
-  assert.deepEqual(openings.map(shot => shot.lockPowerAndSpin), [false, true, false]);
-  assert.equal(openings[1].presetId, 'stage2_second_open');
-  const finishes = levels.map(node => prepareShot(node, !node.lane));
-  assert.deepEqual(finishes.map(shot => shot.presetId), [
-    'stage1_fin_1', 'stage1_fin_2', 'stage1_fin_3',
-    'stage2_fin_1', 'stage2_fin_2', 'stage2_fin_3', 'selby_fin_1',
-  ]);
-  assert.ok(finishes.every(shot => shotPhase(shot) === 'FINISHER_SHOT' && !shot.lockPowerAndSpin));
+  }
+  assert.deepEqual([...readProgress(JSON.stringify([...ids].reverse()))], ids);
 });
 
 test('大厅人物使用独立的英文名和中文对白', () => {

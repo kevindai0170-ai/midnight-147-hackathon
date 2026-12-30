@@ -59,7 +59,7 @@ export function Tavern() {
       {screen === 'battle' ? (
         <Battle wallet={wallet} update={setWallet} leave={leave} temporary={temporary} shop={() => setScreen('shop')} />
       ) : screen === 'match' ? (
-        <Match leave={leave} battle={() => setScreen('battle')} reward={() => setWallet(w => ({ ...w, coins: w.coins + 10 }))} />
+        <Match leave={leave} />
       ) : (
         <div className="night-frame">
           <div className="night-room">
