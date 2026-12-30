@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { buy, loadWallet, stock, storageKey } from '../../core/tavernShop';
 import { Match } from './Match';
 import { startScene } from './scene';
@@ -13,6 +13,14 @@ export function Tavern() {
   const player = useRef<Player>({ ...entrance, facing: 'right', stride: 0 });
   const [near, setNear] = useState<Resident>();
   const [screen, setScreen] = useState<Screen>('hall');
+  const visits = useRef(new Map<Resident, number>());
+  const [line, setLine] = useState('');
+  const talk = useCallback((npc: Resident) => {
+    const index = visits.current.get(npc) ?? 0;
+    setLine(npc.lines[index]);
+    visits.current.set(npc, (index + 1) % npc.lines.length);
+    setScreen(npc);
+  }, []);
   const [wallet, setWallet] = useState(loadWallet);
   const [temporary, setTemporary] = useState(false);
   const hall = screen === 'hall';
@@ -27,8 +35,8 @@ export function Tavern() {
   }, [wallet]);
 
   useEffect(() => {
-    if (hall && canvas.current) return startScene(canvas.current, player.current, setNear, setScreen);
-  }, [hall]);
+    if (hall && canvas.current) return startScene(canvas.current, player.current, setNear, talk);
+  }, [hall, talk]);
 
   useEffect(() => {
     function key(event: KeyboardEvent) {
@@ -52,7 +60,7 @@ export function Tavern() {
         <div className="night-frame">
           <div className="night-room">
             <canvas ref={canvas} width={width} height={height} aria-label="北谢菲尔德酒馆大厅，W A D S 分别向上、左、右、下移动，靠近后按 E 对话，也可直接点选人物" />
-            {hall && near && <button className="night-prompt" onClick={() => setScreen(near)}
+            {hall && near && <button className="night-prompt" onClick={() => talk(near)}
               aria-label={'与 ' + near.name + ' 对话'}
               style={{ left: (near.x / width * 100) + '%', top: ((near.y - (near.destination ? 119 : 151)) / height * 100) + '%' }}>
               E
@@ -70,9 +78,11 @@ export function Tavern() {
           {speaker && <div className={'night-shade speech ' + (speaker.y > 625 ? 'above' : '')}>
             <section role="dialog" aria-modal="true" aria-label={speaker.name} className="night-panel">
               <h2><span lang="en">{speaker.name}</span> <small>· {speaker.role}</small></h2>
-              <p>{speaker.line}</p>
+              <p>{line}</p>
               <footer>
-                {speaker.destination && <button onClick={leave}>先逛逛 <kbd>Esc</kbd></button>}
+                {speaker.destination
+                  ? <button onClick={leave}>先逛逛 <kbd>Esc</kbd></button>
+                  : <button onClick={() => talk(speaker)}>再聊聊</button>}
                 <button className="primary" autoFocus onClick={() => setScreen(speaker.destination ?? 'hall')}>
                   {speaker.destination === 'match' ? '进入球局' : speaker.destination === 'shop' ? '进入商店' : '结束交谈'} <kbd>E</kbd>
                 </button>
