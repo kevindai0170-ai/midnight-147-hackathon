@@ -9,7 +9,7 @@ export interface Resident extends Point {
   lines: [string, ...string[]];
   style?: 'ponytail' | 'bob' | 'waves' | 'bun' | 'braid';
   action: 'polish' | 'repair' | 'hat' | 'toast' | 'read' | 'talk' | 'think' | 'drum' | 'chalk' | 'tea' | 'clap';
-  rearSeat?: boolean;
+  rearSeat?: 'chair' | 'bench';
   destination?: 'match' | 'shop';
   vest: string;
   hair: string;
@@ -44,7 +44,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Jack Ellis', role: '谢菲联球迷', action: 'toast',
+    name: 'Jack Ellis', role: '谢菲联球迷', action: 'toast', rearSeat: 'chair',
     x: 182, y: 456, vest: '#962e3a', hair: '#201c25', approach: { x: 128, y: 409 },
     lines: [
       'George 跟我打了二十年球，唯一一次没来，是谢周三赢了德比。他说他得留在希尔斯堡，确认自己没看错。',
@@ -140,7 +140,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Leo Marshall', role: '乐队主唱', action: 'tea', rearSeat: true,
+    name: 'Leo Marshall', role: '乐队主唱', action: 'tea', rearSeat: 'bench',
     x: 693, y: 207, vest: '#355a83', hair: '#69341d', left: true, approach: { x: 690, y: 337 },
     lines: [
       '那天翻唱 Pulp，我嗓子哑了。Nora 说没人发现。第二天酒馆就贴了张告示，招主唱。',
@@ -148,7 +148,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Priya Patel', role: '贝斯手', action: 'talk', style: 'braid', rearSeat: true,
+    name: 'Priya Patel', role: '贝斯手', action: 'talk', style: 'braid', rearSeat: 'bench',
     x: 749, y: 207, vest: '#bb7132', hair: '#302031', approach: { x: 752, y: 337 },
     lines: [
       '我们四个有个规矩，谁排练迟到谁请一轮。鼓手连着三周准时了，真叫人失望。',
@@ -156,7 +156,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Ruth Miller', role: '剧院裁缝', action: 'tea', style: 'bun', rearSeat: true,
+    name: 'Ruth Miller', role: '剧院裁缝', action: 'tea', style: 'bun', rearSeat: 'bench',
     x: 1036, y: 454, vest: '#30646b', hair: '#a6a2ab', approach: { x: 1036, y: 567 },
     lines: [
       'Ivy 让我把制服口袋缝浅点。她说世锦赛一结束，能从里头掏出半斤薄荷糖纸。',
@@ -172,7 +172,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Daisy Foster', role: '联赛领队', action: 'clap', style: 'ponytail', rearSeat: true,
+    name: 'Daisy Foster', role: '联赛领队', action: 'clap', style: 'ponytail', rearSeat: 'bench',
     x: 1265, y: 454, vest: '#9a3847', hair: '#a94b2e', approach: { x: 1264, y: 572 },
     lines: [
       '我妹妹连赢两局，Alf 又把赛制改了。我正等着看他输到第几局才肯说实话。',
@@ -188,7 +188,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Ada Finch', role: '报社校对', action: 'talk', style: 'bob', rearSeat: true,
+    name: 'Ada Finch', role: '报社校对', action: 'talk', style: 'bob', rearSeat: 'bench',
     x: 1036, y: 670, vest: '#5f4890', hair: '#38212c', approach: { x: 1024, y: 794 },
     lines: [
       'Evelyn 的稿子里写着“一杆一百七十四分”。我把数字调了个个儿，她倒说原来那个更能卖报。',
@@ -204,7 +204,7 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Maya Khan', role: '五人制队长', action: 'clap', style: 'braid', rearSeat: true,
+    name: 'Maya Khan', role: '五人制队长', action: 'clap', style: 'braid', rearSeat: 'bench',
     x: 1265, y: 670, vest: '#195d89', hair: '#30232b', approach: { x: 1264, y: 789 },
     lines: [
       'Finn 说自己扑了两个点球。你问问他，第二个是不是他自己绊人送的？',
@@ -262,6 +262,27 @@ export const roundSeats = [
 export const boothRows = [460, 675].flatMap(y => [1036, 1265, 1497].map(x => [x, y]));
 export const booths = [[724, 217], ...boothRows];
 export const snooker = { left: 1084, right: 1498, top: 167, bottom: 352 };
+
+// Group guests once from the same table centres used by the room artwork.
+// Each table keeps its own rhythm. The next guest answers the current speaker.
+const parties = new Map<Resident, Resident[]>();
+for (const [x, y] of [...roundTables, ...booths]) {
+  const group = residents.filter(n => Math.abs(n.x - x) < 93 && Math.abs(n.y - y) < 60);
+  if (group.length > 1) {
+    for (const guest of group) parties.set(guest, group);
+  }
+}
+
+export function conversation(guest: Resident, seconds: number) {
+  const group = parties.get(guest);
+  if (!group) return;
+  const anchor = group[0].x;
+  const turn = (seconds + anchor * 0.07) / (2.6 + anchor % 11 * 0.09);
+  const index = Math.floor(turn) % group.length;
+  const speaking = group[index] === guest;
+  const focus = speaking ? group[(index + 1) % group.length] : group[index];
+  return { speaking, focus, progress: turn % 1 };
+}
 
 // Footprint includes clearance for the player's shoes, with gaps between seats.
 const solids = [

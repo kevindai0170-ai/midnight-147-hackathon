@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/ui/tavern/tavern.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { booths, boothRows, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
+import { booths, boothRows, conversation, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 
 test('大厅人物使用独立的英文名和中文对白', () => {
@@ -61,6 +61,32 @@ test('同桌客人各有可点选的面部和可独立触发的交互位置', ()
     assert.ok(walkable(npc.approach.x, npc.approach.y), npc.name);
   }
   assert.equal(guestAt(entrance.x, entrance.y), undefined);
+});
+
+test('同桌客人轮流发言，其他人看向说话的人，独坐客人保持自己的动作', () => {
+  const parties = [roundTables[0], ...booths].map(([x, y]) =>
+    residents.filter(n => Math.abs(n.x - x) < 93 && Math.abs(n.y - y) < 60));
+  assert.deepEqual(parties.map(p => p.length), [2, 4, 3, 3, 2, 3, 3, 2]);
+  for (const party of parties) {
+    const speakers = new Set();
+    for (let t = 0; t < 16; t += 0.25) {
+      const talking = party.filter(n => conversation(n, t)?.speaking);
+      assert.equal(talking.length, 1);
+      const [speaker] = talking;
+      speakers.add(speaker);
+      for (const guest of party) {
+        const { focus, progress } = conversation(guest, t);
+        assert.ok(focus !== guest && party.includes(focus));
+        assert.ok(progress >= 0 && progress < 1);
+        if (guest !== speaker) assert.equal(focus, speaker);
+      }
+    }
+    assert.equal(speakers.size, party.length);
+  }
+  const grouped = new Set(parties.flat());
+  for (const npc of residents.filter(n => !grouped.has(n))) {
+    assert.equal(conversation(npc, 1), undefined, npc.name);
+  }
 });
 
 test('从入口依次拜访所有 NPC，路径不穿墙，对话对象正确', () => {

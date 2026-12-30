@@ -1,4 +1,5 @@
-import type { Point, Resident } from './world';
+import { traveller } from './traveller';
+import { conversation, type Point, type Resident } from './world.ts';
 
 type Context = CanvasRenderingContext2D;
 export interface Player extends Point {
@@ -13,89 +14,116 @@ const skin = '#ffc692';
 const shadow = '#b76c51';
 const brass = '#f6b658';
 
-// Articulated sprites share a local grid. Feet sit at y=27, head at y=0.
+type Box = (x: number, y: number, w: number, h: number, color: string) => void;
+
+// The furthest knee is visible beyond the near one. The hips stay on the cushion.
+function seatedLegs(box: Box, tucked: boolean) {
+  box(-6, 19, 14, 3, '#100e1780');
+  box(1, 16, 10, 5, ink);
+  box(7, 18, 4, 7, ink);
+  box(7, 23, 6, 2, ink);
+  box(8, 18, 2, 5, '#38303f');
+  box(9, 23, 3, 1, '#665359');
+  box(-5, 17, 13, 5, ink);
+  const ankle = tucked ? 1 : 3;
+  box(3, 19, 5, 5, ink);
+  box(ankle, 22, 5, 5, ink);
+  box(-4, 18, 11, 3, '#484151');
+  box(-3, 18, 9, 1, '#69606c');
+  box(4, 20, 3, 3, '#3a3242');
+  box(ankle + 1, 22, 3, 3, '#3a3242');
+  box(6, 19, 1, 4, '#5e5362');
+  box(ankle, 25, 7, 2, ink);
+  box(ankle + 2, 25, 4, 1, '#836855');
+}
+
+// Articulated sprites share a local grid anchored at the feet.
 export function person(ctx: Context, actor: Resident | Player, time: number) {
-  const player = 'stride' in actor;
-  const action = player ? 'walk' : actor.action;
-  const style = player ? undefined : actor.style;
-  const seated = ['toast', 'read', 'talk', 'think', 'drum', 'chalk', 'tea', 'clap'].includes(action);
-  const behind = action === 'polish' || action === 'repair' || (!player && actor.rearSeat);
-  const left = player ? actor.facing === 'left' : actor.left;
-  const back = player && actor.facing === 'up';
-  const face = player && actor.facing === 'down';
-  const hair = player ? '#211e29' : actor.hair;
-  const vest = player ? '#19754c' : actor.vest;
-  const t = time + (player ? 0 : actor.x * 0.075);
-  const phase = (Math.sin(t * (1.9 + actor.x % 7 * 0.06)) + 1) / 2;
-  const gesture = Math.round(phase ** 3 * 4);
-  const step = player ? Math.round(2 * Math.sin(actor.stride)) : 0;
-  // At room scale a seated guest fits a single 44px chair.
-  const scale = seated ? 3 : 3.6;
-  const box = (x: number, y: number, w: number, h: number, color: string) => {
+  const box: Box = (x, y, w, h, color) => {
     ctx.fillStyle = color;
     ctx.fillRect(x, y, w, h);
   };
   ctx.save();
   ctx.translate(Math.round(actor.x), Math.round(actor.y));
-  ctx.scale(left ? -scale : scale, scale);
-  ctx.translate(0, behind ? -20 : seated ? -24 : -27);
-  if (!behind && !seated) {
-    box(-7, 26, 14, 2, '#100e1770');
-    for (const side of [-1, 1]) {
-      const x = side * 3 + (back || face ? 0 : side * step);
-      const y = Math.min(0, side * step);
-      box(x - 2, 19 + y, 4, 8, ink);
-      box(x - 1, 20 + y, 2, 5, '#393644');
-      box(x - 2, 25 + y, 5, 2, ink);
-      box(x - 1, 25 + y, 3, 1, '#504751');
-    }
-  } else if (seated && !behind) {
-    box(-5, 17, 12, 4, ink);
-    box(3, 19, 5, 6, ink);
-    box(-3, 18, 9, 2, '#423c49');
-    box(4, 20, 2, 3, '#352d37');
-    box(4, 24, 6, 2, ink);
+  if ('stride' in actor) {
+    traveller(ctx, actor, time);
+    ctx.restore();
+    return;
   }
-  if (behind) {
+
+  const { action, style, hair, vest, rearSeat } = actor;
+  const behind = action === 'polish' || action === 'repair';
+  const seated = !behind && action !== 'hat';
+  const sideSeat = seated && !rearSeat;
+  const chat = conversation(actor, time);
+  const speaking = !!chat?.speaking && chat.progress > 0.05 && chat.progress < 0.9;
+  const left = chat && sideSeat ? chat.focus.x < actor.x : actor.left;
+  // The rear bench faces forward. Only heads and eyes turn there, never the whole body.
+  const look = chat && rearSeat ? Math.sign(chat.focus.x - actor.x) * (left ? -1 : 1) : 0;
+  const t = time + actor.x * 0.075;
+  const phase = (Math.sin(t * (1.9 + actor.x % 7 * 0.06)) + 1) / 2;
+  const gesture = Math.round(phase ** 3 * 4);
+  const emphasis = speaking ? Math.round(2 + 1.5 * Math.sin(t * 5)) : 0;
+  const nod = chat && !speaking
+    ? Number(Math.abs(chat.progress - 0.63 - actor.x % 5 * 0.04) < 0.05)
+    : Number(phase > 0.78);
+  const scale = seated ? 3 : 3.6;
+  ctx.scale(left ? -scale : scale, scale);
+  ctx.translate(sideSeat ? -2 : 0, behind || rearSeat ? -20 : seated ? -24 : -27);
+  if (sideSeat) {
+    seatedLegs(box, action === 'think' || action === 'read');
+    ctx.translate(1, 0);
+  } else if (rearSeat === 'chair') {
+    // On the diagonal chair the round tabletop hides the far knee.
+    box(-5, 18, 6, 8, ink);
+    box(-4, 19, 4, 4, '#484151');
+    box(-4, 22, 3, 3, '#3a3242');
+    box(-5, 25, 6, 2, ink);
+    box(-3, 25, 3, 1, '#836855');
+  } else if (behind || rearSeat) {
     ctx.beginPath();
     ctx.rect(-15, -5, 30, 25);
     ctx.clip();
-  }
-  ctx.translate(0, step ? -1 : 0);
-  // Waistcoat, shirt and brass buttons.
-  box(-5, 10, 10, 11, ink);
-  box(-6, 12, 12, 6, ink);
-  box(-4, 11, 8, 9, vest);
-  box(-4, 13, 1, 6, '#0004');
-  box(-3, 11, 6, 2, shirt);
-  if (!back) {
-    box(-1, 12, 4, 2, shirt);
-    box(0, 14, 2, 1, shirt);
-    box(1, 16, 1, 1, brass);
-    box(1, 18, 1, 1, brass);
-    if (action === 'polish') {
-      box(-1, 12, 5, 2, '#a73335');
-      box(1, 12, 1, 2, '#fa6b50');
+  } else {
+    box(-7, 26, 14, 2, '#100e1770');
+    for (const x of [-3, 3]) {
+      box(x - 2, 19, 4, 8, ink);
+      box(x - 1, 20, 2, 5, '#393644');
+      box(x - 2, 25, 5, 2, ink);
+      box(x - 1, 25, 3, 1, '#504751');
     }
-  } else box(-4, 17, 8, 1, '#103932');
+  }
+  // Shorten the seated waist so the bent thigh, rather than the vest, meets the chair.
+  const waist = sideSeat ? 18 : 21;
+  box(-5, 10, 10, waist - 10, ink);
+  box(-6, 12, 12, 5, ink);
+  box(-4, 11, 8, waist - 12, vest);
+  box(-4, 13, 1, waist - 14, '#0004');
+  box(-3, 11, 6, 2, shirt);
+  box(-1, 12, 4, 2, shirt);
+  box(0, 14, 2, 1, shirt);
+  box(1, 16, 1, 1, brass);
+  if (!sideSeat) box(1, 18, 1, 1, brass);
+  if (action === 'polish') {
+    box(-1, 12, 5, 2, '#a73335');
+    box(1, 12, 1, 2, '#fa6b50');
+  }
   const hand = (x: number, y: number) => {
     box(x - 1, y - 1, 5, 5, ink);
     box(x, y, 3, 3, shadow);
     box(x, y, 3, 2, skin);
   };
-  const sleeve = action === 'hat' ? vest : shirt;
-  box(-7, 13, 5, 6, ink);
-  box(-6, 13, 3, 5, sleeve);
-  box(-6, 17, 3, 1, '#9992a0');
-  box(4, 12, 3, 7, ink);
-  box(4, 13, 2, 5, sleeve);
+  const sleeve = action === 'hat' || style === 'waves' || style === 'bob' ? vest : shirt;
+  const elbow = sideSeat ? -6 : -7;
+  box(elbow, 12, 5, 6, ink);
+  box(elbow + 1, 13, 3, 4, sleeve);
+  box(elbow + 1, 16, 3, 1, '#9992a0');
+  box(4, 12, 3, 6, ink);
+  box(4, 13, 2, 4, sleeve);
   if (style === 'waves' || style === 'bob') {
-    // Scarf or band shirt.
-    box(-6, 13, 3, 4, vest);
-    box(4, 13, 2, 4, vest);
     box(-3, 12, 7, 4, style === 'waves' ? '#cf4d44' : '#241b33');
     if (style === 'waves') {
-      box(-2, 14, 2, 5, '#fd7354');
+      box(-2, 14, 2, 4, '#fd7354');
       box(-2, 17, 2, 1, shirt);
     } else {
       box(0, 14, 2, 2, '#ffcf70');
@@ -105,21 +133,11 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
     box(-2, 13, 5, 1, ink);
     box(0, 13, 1, 2, brass);
   }
-  if (!['drum', 'chalk', 'read', 'clap', 'polish', 'repair'].includes(action)) {
-    hand(-6 - Math.sign(step), 17 - Math.abs(step));
-  }
-  if (player) {
-    // A cue with a light shaft, dark wrap and chalked tip.
-    box(7, 3, 2, 24, ink);
-    box(7, 4, 1, 16, '#e7ad6d');
-    box(7, 21, 1, 5, '#964924');
-    box(7, 3, 1, 1, '#8edcfa');
-    hand(5, 15 + Math.abs(step));
-  }
 
   ctx.save();
-  const nod = player ? 0 : Number(phase > 0.78);
-  ctx.translate(action === 'think' ? 1 : 0, nod);
+  const lean = sideSeat ? 2 + Number(speaking) : look;
+  const raised = sideSeat && !!chat && chat.focus.y < actor.y;
+  ctx.translate(lean, nod - Number(raised));
   // Separately drawn locks, curls and whiskers keep guests distinct at room scale.
   const curls = action === 'repair' || action === 'polish' || hair === '#ae632e';
   if (curls) {
@@ -159,7 +177,7 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(-5, 11, 2, 5, hair);
     }
   }
-  if (player || action === 'read') {
+  if (action === 'read') {
     box(-5, -1, 5, 3, ink);
     box(0, -2, 4, 3, ink);
     box(4, 0, 2, 3, ink);
@@ -182,15 +200,15 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
     box(1, 2, 2, 1, '#ffffff44');
     box(-5, 6, 2, 2, '#0002');
   }
-  if (player || action === 'read') {
+  if (action === 'read') {
     box(0, 0, 4, 2, hair);
     box(1, -1, 2, 1, hair);
     box(-5, 5, 1, 3, '#ffffff14');
     box(3, 2, 2, 1, '#ffffff24');
   }
-  if (!back) {
+  {
     const bald = action === 'talk' && hair === '#b9b0a4';
-    const start = face ? -5 : -3;
+    const start = rearSeat ? -5 : sideSeat ? -2 : -3;
     box(start, 5, 6 - start, 5, skin);
     box(start + 1, 9, 4 - start, 3, skin);
     box(start - 1, 7, 2, 3, shadow);
@@ -203,7 +221,7 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(1, 4, 2, 2, hair);
       box(4, 4, 2, 1, hair);
     }
-    if (player || action === 'read') {
+    if (action === 'read') {
       box(-2, 3, 2, 4, hair);
       box(3, 4, 1, 2, hair);
       box(5, 4, 2, 2, hair);
@@ -232,7 +250,8 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       }
     }
     const blink = t % 3.9 < 0.14;
-    for (const x of face ? [-3, 3] : [0, 4]) {
+    const eyes = rearSeat ? [-2 + look, 2 + look] : sideSeat ? [1, 4] : [0, 4];
+    for (const x of eyes) {
       box(x, 7, 1, blink ? 1 : 2, ink);
     }
     if (action === 'polish' || action === 'hat' || hair === '#834126') {
@@ -240,11 +259,14 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(-1, 11, 2, 1, hair);
       box(4, 11, 2, 1, hair);
     }
-    if (action === 'talk' && Math.sin(t * 10) > 0 && gesture) box(2, 10, 2, 1, '#a25548');
+    if (speaking && Math.sin(t * 15) > -0.2) {
+      const x = rearSeat ? look - 1 : 2;
+      box(x, 10, 2, 2, '#632b31');
+      box(x, 11, 2, 1, '#d97063');
+    }
     if (action === 'think' || style === 'bun') {
-      box(-3, 6, 10, 2, ink);
-      box(-1, 7, 3, 1, '#d0edff');
-      box(4, 7, 2, 1, '#d0edff');
+      box(rearSeat ? -6 : -3, 6, rearSeat ? 12 : 10, 2, ink);
+      for (const x of eyes) box(x - 1, 7, 2, 1, '#d0edff');
     }
   }
   if (action === 'hat') {
@@ -266,6 +288,19 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
   }
   ctx.restore();
 
+  // The near arm bends over the lap and the free hand can reach across the table.
+  if (['tea', 'toast', 'talk', 'think'].includes(action)) {
+    const rest = rearSeat ? -5 : -2;
+    box(elbow, 15, rest - elbow + 3, 4, ink);
+    box(elbow + 1, 16, rest - elbow + 1, 2, sleeve);
+    hand(rest, 16);
+  }
+  const reach = (x: number, y: number) => {
+    box(4, Math.min(15, y), x - 2, Math.abs(15 - y) + 4, ink);
+    box(5, Math.min(15, y) + 1, x - 3, Math.abs(15 - y) + 2, sleeve);
+    hand(x, y);
+  };
+  const sip = speaking ? 0 : gesture;
   switch (action) {
     case 'polish':
       box(3, 14, 5, 6, '#c3dfeb');
@@ -282,28 +317,29 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       hand(3, 16 - gesture);
       break;
     case 'drum': {
-      const beat = Math.round(Math.sin(t * 8) * 2);
+      const beat = speaking ? 0 : Math.round(Math.sin(t * 8) * 2);
       for (const side of [-1, 1]) {
-        const x = side > 0 ? 5 : -4;
-        const y = 16 + beat * side;
+        const x = side > 0 ? 6 : -2;
+        const y = 16 + beat * side - (side > 0 ? emphasis : 0);
         for (let i = 0; i < 6; i++) box(x + i, y - Math.floor(i / 2), 1, 1, '#ffd18a');
         hand(x - 1, y);
       }
       break;
     }
     case 'chalk': {
-      box(7, 11, 2, 14, ink);
-      box(7, 12, 1, 12, '#e7ad6d');
-      box(6 + nod, 10, 3, 3, '#479acf');
-      box(6 + nod, 10, 3, 1, '#a6eaff');
-      hand(4, 11 + nod);
-      box(-4, 16, 9, 2, shirt);
-      hand(5, 17);
+      box(-4, 15, 12, 4, ink);
+      box(-3, 16, 10, 2, shirt);
+      box(9, 12, 2, 14, ink);
+      box(9, 13, 1, 12, '#e7ad6d');
+      box(8 + nod, 11, 3, 3, '#479acf');
+      box(8 + nod, 11, 3, 1, '#a6eaff');
+      hand(6, 12 + nod);
+      hand(7, 16);
       break;
     }
     case 'tea': {
-      const y = 14 - gesture;
-      const x = 6 - Math.floor(gesture / 2);
+      const y = 14 - sip;
+      const x = (rearSeat ? 5 : 8) - Math.floor(sip / 2);
       box(x - 1, y - 1, 7, 6, ink);
       box(x + 4, y, 3, 3, shirt);
       box(x + 5, y + 1, 1, 1, ink);
@@ -314,41 +350,48 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       break;
     }
     case 'clap': {
-      const gap = phase > 0.35 ? Math.round(Math.abs(Math.sin(t * 8)) * 3) : 4;
+      const gap = !speaking && phase > 0.55 ? Math.round(Math.abs(Math.sin(t * 8)) * 3) : 3;
       box(-5, 15, 10, 2, shirt);
-      hand(-2 - gap, 14 + nod);
-      hand(1 + gap, 14 + nod);
+      hand(-3 - gap, 15 + nod);
+      hand(gap, 15 + nod - emphasis);
       break;
     }
     case 'toast': {
-      const y = 14 - gesture;
-      box(9, y, 3, 4, ink);
-      box(10, y + 1, 1, 2, shirt);
-      box(6, y - 1, 5, 6, ink);
-      box(6, y, 4, 5, '#d97917');
-      box(6, y, 4, 1, shirt);
-      box(8, y + 1, 1, 2, brass);
-      hand(3, y + 2);
+      const x = rearSeat ? 6 : 8;
+      const y = 14 - sip;
+      box(x + 3, y, 3, 4, ink);
+      box(x + 4, y + 1, 1, 2, shirt);
+      box(x, y - 1, 5, 6, ink);
+      box(x, y, 4, 5, '#d97917');
+      box(x, y, 4, 1, shirt);
+      box(x + 2, y + 1, 1, 2, brass);
+      hand(x - 3, y + 2);
       break;
     }
     case 'read': {
-      const y = 12 + nod;
-      box(1, y, 10, 8, '#ddd0ac');
-      box(5, y, 1, 8, '#927964');
+      const y = speaking ? 15 : 12 + nod;
+      box(2, y, 10, 7, '#ddd0ac');
+      box(6, y, 1, 7, '#927964');
       for (const offset of [1, 3, 5]) {
-        box(2, y + offset, 3, 1, '#685659');
-        box(7, y + offset, 3, 1, '#685659');
+        box(3, y + offset, 3, 1, '#685659');
+        box(8, y + offset, 3, 1, '#685659');
       }
-      hand(0, 17);
-      hand(9, 17);
+      hand(0, y + 3);
+      hand(10, y + 3);
       break;
     }
     case 'hat':
+      hand(-6, 17);
       if (gesture >= 3) box(5, 7, 2, 8, vest);
       hand(5, gesture >= 3 ? 5 : 17);
       break;
-    case 'think': hand(3, 11 + nod); break;
-    case 'talk': hand(6 + nod, 16 - gesture); break;
+    case 'think':
+      if (speaking) reach(7, 16 - emphasis);
+      else hand(5, 11 + nod);
+      break;
+    case 'talk':
+      reach(rearSeat ? 5 : 7 + Number(speaking), 16 - emphasis);
+      break;
   }
   ctx.restore();
 }
