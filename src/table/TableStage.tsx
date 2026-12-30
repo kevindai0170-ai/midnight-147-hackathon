@@ -24,7 +24,6 @@ import {
 } from './physics/constants';
 import { SnookerPhysicsWorld } from './physics/engine';
 import {
-  BREAK_BRANCH_TABLE,
   createBreakRackBalls,
   resolveBreakBranch,
 } from './presets/breakBranches';
@@ -453,11 +452,7 @@ export function TableStage({
               meta.tipY,
             );
             soundManager.playSfx('result.win.match', 0.7);
-            showToast(
-              `${breakResult.branchId} · ${breakResult.branchTitle}`,
-              BREAK_BRANCH_TABLE[breakResult.branchId].accentColor,
-              BREAK_BRANCH_TABLE[breakResult.branchId].effectSummary,
-            );
+            showCornerNotice(outcome.cueBallPotted ? '犯规，球权转换' : '开球完成');
             onShotComplete({
               requestId: req.requestId,
               mode: req.mode,
@@ -500,9 +495,8 @@ export function TableStage({
             if (potted) {
               soundManager.playSfx('result.win.match', 0.9);
               showToast(
-                req.mode === 'second_aim_only' ? '后手首杆打进！' : '一杆进袋 · 获胜！',
+                req.mode === 'second_aim_only' ? '进袋' : '一杆进袋 · 获胜',
                 '#E2B857',
-                req.mode === 'second_aim_only' ? '进入【后手打进】强势分支' : '终结本局！',
               );
               onShotComplete({
                 requestId: req.requestId,
@@ -840,17 +834,14 @@ export function TableStage({
         </div>
       </div>
 
-      {/* 开球分支实时预览条 */}
-      {isBreakMode && liveBreakPreview && (
+      {/* 仅调试开关开启时显示 D 区与分支核对条 */}
+      {isBreakMode && showDZoneDebug && liveBreakPreview && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-950/35 px-3.5 py-1.5 text-xs">
           <span className="text-emerald-300">
-            当前白球区域：<strong>{D_ZONE_LABELS[dZone]}</strong>（同区效果一致）
+            调试 · 当前白球区域：<strong>{D_ZONE_LABELS[dZone]}</strong>
           </span>
-          <span
-            className="rounded px-2.5 py-0.5 font-bold text-slate-950"
-            style={{ backgroundColor: BREAK_BRANCH_TABLE[liveBreakPreview.branchId].accentColor }}
-          >
-            预计分支：{liveBreakPreview.branchId} · {liveBreakPreview.branchTitle}
+          <span className="text-slate-300">
+            调试映射：{liveBreakPreview.branchId} · {liveBreakPreview.branchTitle}
           </span>
         </div>
       )}
