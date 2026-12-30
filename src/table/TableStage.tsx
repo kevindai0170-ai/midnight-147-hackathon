@@ -16,7 +16,6 @@ import {
   D_ZONE_LABELS,
   OFFICIAL_COLOR_SPOTS,
   PLAY_AREA,
-  POCKETS,
   clampToDZone,
   getDZoneRegion,
   isPointNearDZone,
@@ -24,6 +23,12 @@ import {
   worldToNorm,
 } from './physics/constants';
 import { SnookerPhysicsWorld } from './physics/engine';
+import {
+  type BankShotCheckResult,
+  checkBankShotPrecondition,
+  createRealCardShotDemo,
+  findRealDirectShot,
+} from './physics/cardShots';
 import {
   type ScriptedBreakPlan,
   createBreakRackBalls,
@@ -38,6 +43,8 @@ interface ExtendedTableStageProps extends TableStageProps {
   showDZoneDebug?: boolean;
   /** 强制重摆计数器 */
   resetNonce?: number;
+  /** 实时回调当前台面的一库翻袋物理前置条件校验结果（供卡牌出牌校验/高亮） */
+  onBankCheckChange?: (result: BankShotCheckResult) => void;
 }
 
 interface ActiveScriptAnim {
@@ -85,13 +92,6 @@ interface AutoBreakSimState {
   impactFired: boolean;
 }
 
-interface ToastPopup {
-  id: number;
-  title: string;
-  subtitle?: string;
-  color: string;
-}
-
 const CAMERA_MODE_LABELS: Record<CameraMode3D, string> = {
   cue_3d: '3D 跟杆瞄准',
   broadcast_3d: '3D 斜俯视',
@@ -116,6 +116,7 @@ export function TableStage({
   onShotComplete,
   showDZoneDebug = false,
   resetNonce = 0,
+  onBankCheckChange,
 }: ExtendedTableStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const scene3dRef = useRef<SnookerTable3D | null>(null);
@@ -126,7 +127,6 @@ export function TableStage({
   const [dZone, setDZone] = useState<DZoneRegion>('D_BOT');
   const [shotLocked, setShotLocked] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
-  const [toast, setToast] = useState<ToastPopup | null>(null);
   const [cornerNotice, setCornerNotice] = useState<{ id: number; text: string } | null>(null);
   const [overlayBanner, setOverlayBanner] = useState<{ text: string; accent: string } | null>(null);
 
@@ -137,6 +137,7 @@ export function TableStage({
   const lastPointerXRef = useRef(0);
   const shakeRef = useRef(0);
   const activeScriptRef = useRef<ActiveScriptAnim | null>(null);
+  const pendingCardAnimRef = useRef<{ cmd: TableAnimCommand } | null>(null);
   const cueGlideRef = useRef<CueGlideAnim | null>(null);
   const autoBreakSimRef = useRef<AutoBreakSimState | null>(null);
   const handledAnimIdRef = useRef<string | null>(null);
@@ -156,14 +157,6 @@ export function TableStage({
     void soundManager.init();
   }, []);
 
-  const showToast = useCallback((title: string, color = '#E2B857', subtitle?: string) => {
-    const id = Date.now() + Math.random();
-    setToast({ id, title, subtitle, color });
-    window.setTimeout(() => {
-      setToast((curr) => (curr?.id === id ? null : curr));
-    }, 2200);
-  }, []);
-
   const showCornerNotice = useCallback((text: string) => {
     const id = Date.now() + Math.random();
     setCornerNotice({ id, text });
@@ -171,6 +164,11 @@ export function TableStage({
       setCornerNotice((curr) => (curr?.id === id ? null : curr));
     }, 2600);
   }, []);
+
+  const refreshBankCheck = useCallback(() => {
+    if (!onBankCheckChange) return;
+    onBankCheckChange(checkBankShotPrecondition(worldRef.current.balls, 'red'));
+  }, [onBankCheckChange]);
 
   const isPhysicsInteractive = Boolean(
     pendingShot &&
@@ -212,6 +210,7 @@ export function TableStage({
 
     activeRequestRef.current = pendingShot;
     activeScriptRef.current = null;
+    pendingCardAnimRef.current = null;
     cueGlideRef.current = null;
     autoBreakSimRef.current = null;
     setOverlayBanner(null);
@@ -232,6 +231,7 @@ export function TableStage({
       setPowerPercent(72);
       setCameraMode('broadcast_3d');
       setStatusBanner('开球：仅需将白球放在 D上区 或 D下区，按空格即可自动开球');
+      refreshBankCheck();
       return;
     }
 
@@ -262,13 +262,21 @@ export function TableStage({
           setPowerPercent(preset.mode === 'selby_escape' ? 56 : 52);
           setStatusBanner(pendingShot.hintText || preset.hintText);
         }
+        refreshBankCheck();
       }
     }
-  }, [pendingShot, resetNonce]);
+  }, [pendingShot, refreshBankCheck, resetNonce]);
 
-  // 无物理请求时的静态卡牌展示桌
+  // 无物理请求且台面为空时初始化静态卡牌展示桌（已有台面球型时保持连续一致，不重置！）
   useEffect(() => {
-    if (pendingShot || activeScriptRef.current) return;
+    if (
+      pendingShot ||
+      activeScriptRef.current ||
+      pendingCardAnimRef.current ||
+      worldRef.current.balls.length > 0
+    ) {
+      return;
+    }
     const specs: Array<{ id: string; color: BallColor | 'cue'; x: number; y: number }> = [
       { id: 'cue', color: 'cue', ...normToWorld(0.32, 0.52) },
       { id: 'green', color: 'green', ...normToWorld(OFFICIAL_COLOR_SPOTS.green.x, OFFICIAL_COLOR_SPOTS.green.y) },
@@ -287,9 +295,10 @@ export function TableStage({
       });
     }
     worldRef.current.loadBalls(specs, 1.1);
-  }, [pendingShot, redsLeft]);
+    refreshBankCheck();
+  }, [pendingShot, redsLeft, refreshBankCheck]);
 
-  // 接收卡牌演出与塞尔比防守动画指令
+  // 接收卡牌演出与塞尔比防守动画指令（所有碰撞击球一律使用真实刚体物理引擎！）
   useEffect(() => {
     if (!lastAnim || handledAnimIdRef.current === lastAnim.id) return;
     handledAnimIdRef.current = lastAnim.id;
@@ -329,68 +338,107 @@ export function TableStage({
       return;
     }
 
+    if (lastAnim.animType === 'chalk_buff') {
+      const cue = worldRef.current.getCueBall();
+      if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#38BDF8', 18);
+      showCornerNotice(lastAnim.popupText ?? '巧粉增益');
+      const doneId = lastAnim.id;
+      window.setTimeout(() => onAnimComplete(doneId), 450);
+      return;
+    }
+
     const ballColor: BallColor = lastAnim.ballColor ?? 'red';
-    const cueStart = normToWorld(0.28, 0.56);
-    const targetStart =
-      lastAnim.animType === 'pot_long'
-        ? normToWorld(0.76, 0.24)
-        : lastAnim.animType === 'pot_bank'
-          ? normToWorld(0.56, 0.44)
-          : normToWorld(0.60, 0.38);
-    const targetPocket =
-      lastAnim.animType === 'enemy_attack' || lastAnim.animType === 'forced_defeat_combo'
-        ? POCKETS[3]
-        : POCKETS[2];
-    const midBounce =
-      lastAnim.animType === 'pot_bank'
-        ? { x: PLAY_AREA.left + PLAY_AREA.width * 0.68, y: PLAY_AREA.bottom - BALL_RADIUS }
-        : undefined;
-
-    // 卡牌演出同样保持完整 6 颗官方点位彩球，符合斯诺克台面一致性
-    const standardColors: Array<{ id: string; color: BallColor; x: number; y: number }> = (
-      ['green', 'brown', 'yellow', 'blue', 'pink', 'black'] as Array<Exclude<BallColor, 'red'>>
-    )
-      .filter((c) => c !== ballColor)
-      .map((c) => ({ id: `std_${c}`, color: c, ...normToWorld(OFFICIAL_COLOR_SPOTS[c].x, OFFICIAL_COLOR_SPOTS[c].y) }));
-
-    worldRef.current.loadBalls(
-      [
-        { id: 'cue', color: 'cue', x: cueStart.x, y: cueStart.y },
-        { id: 'anim_target', color: ballColor, x: targetStart.x, y: targetStart.y, isTarget: true },
-        ...standardColors,
-      ],
-      1.1,
-    );
-
-    const cueEnd =
-      lastAnim.animType === 'defense_snooker' || lastAnim.animType === 'defense_safety'
-        ? normToWorld(0.18, 0.66)
-        : {
-            x: targetStart.x - (targetStart.x - cueStart.x) * 0.12,
-            y: targetStart.y - (targetStart.y - cueStart.y) * 0.12,
-          };
-
+    setCameraMode('broadcast_3d');
     if (lastAnim.animType === 'forced_defeat_combo') {
       setOverlayBanner({ text: '三次机会耗尽 · 对手发动必杀清台反扑！', accent: '#E11D48' });
     } else {
       setOverlayBanner(null);
     }
 
-    setCameraMode('broadcast_3d');
-    activeScriptRef.current = {
-      cmd: lastAnim,
-      elapsedMs: 0,
-      durationMs,
-      fromCue: cueStart,
-      targetBallStart: targetStart,
-      targetPocket: { x: targetPocket.x, y: targetPocket.y },
-      midBounce,
-      cueEnd,
-      impactFired: false,
-      pocketFired: false,
-    };
-    soundManager.playSfx('cue.strike.medium', lastAnim.isCrit ? 0.95 : 0.65);
-  }, [lastAnim]);
+    // 核心：一库翻袋卡牌 —— 严格执行真实物理碰撞前置条件校验与真实刚体弹性碰撞！
+    if (lastAnim.animType === 'pot_bank') {
+      const isExplicitDemo = lastAnim.subText === 'demo_setup';
+      if (isExplicitDemo) {
+        const demo = createRealCardShotDemo('pot_bank', ballColor);
+        if (demo) {
+          worldRef.current.loadBalls(demo.balls, 1.08);
+          const verify = checkBankShotPrecondition(worldRef.current.balls, ballColor);
+          const cue = worldRef.current.getCueBall();
+          aimAngleRef.current = demo.strikeAngle;
+          pendingCardAnimRef.current = { cmd: lastAnim };
+          scene3dRef.current?.triggerStrikeImpulse();
+          soundManager.playSfx('cue.strike.medium', demo.powerPercent / 100);
+          if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+          worldRef.current.strike(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
+          showCornerNotice(
+            verify.solution ? `一库翻袋 · ${verify.solution.summary}` : '一库翻袋',
+          );
+          return;
+        }
+      }
+
+      // 优先在当前真实台面上校验一库翻袋物理前置条件（切角≤52° + 无遮挡 + 真实碰撞反弹进袋）
+      const check = checkBankShotPrecondition(worldRef.current.balls, ballColor);
+      if (!check.playable || !check.solution) {
+        showCornerNotice('当前球型不满足一库翻袋物理条件');
+        onAnimComplete(lastAnim.id);
+        return;
+      }
+
+      const sol = check.solution;
+      const cue = worldRef.current.getCueBall();
+      worldRef.current.pocketAssist = 1.08;
+      for (const b of worldRef.current.balls) {
+        b.isTarget = b.id === sol.targetBallId;
+      }
+      aimAngleRef.current = sol.strikeAngle;
+      pendingCardAnimRef.current = { cmd: lastAnim };
+      scene3dRef.current?.triggerStrikeImpulse();
+      soundManager.playSfx('cue.strike.medium', sol.powerPercent / 100);
+      if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+      worldRef.current.strike(sol.strikeAngle, sol.powerPercent, 0, 0);
+      showCornerNotice(`一库翻袋 · ${sol.summary}`);
+      return;
+    }
+
+    // 其余卡牌击球同样全部走真实物理引擎（杜绝反物理直线补间）
+    if (lastAnim.animType === 'pot_direct' || lastAnim.animType === 'pot_long') {
+      const liveDirect = findRealDirectShot(
+        worldRef.current.balls,
+        ballColor,
+        lastAnim.animType === 'pot_long' ? 80 : 60,
+      );
+      if (liveDirect) {
+        const cue = worldRef.current.getCueBall();
+        worldRef.current.pocketAssist = 1.15;
+        for (const b of worldRef.current.balls) {
+          b.isTarget = b.id === liveDirect.targetBallId;
+        }
+        aimAngleRef.current = liveDirect.strikeAngle;
+        pendingCardAnimRef.current = { cmd: lastAnim };
+        scene3dRef.current?.triggerStrikeImpulse();
+        soundManager.playSfx('cue.strike.medium', liveDirect.powerPercent / 100);
+        if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+        worldRef.current.strike(liveDirect.strikeAngle, liveDirect.powerPercent, 0, 0);
+        return;
+      }
+    }
+
+    const demo = createRealCardShotDemo(lastAnim.animType, ballColor);
+    if (demo) {
+      worldRef.current.loadBalls(demo.balls, 1.15);
+      const cue = worldRef.current.getCueBall();
+      aimAngleRef.current = demo.strikeAngle;
+      pendingCardAnimRef.current = { cmd: lastAnim };
+      scene3dRef.current?.triggerStrikeImpulse();
+      soundManager.playSfx('cue.strike.medium', demo.powerPercent / 100);
+      if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+      worldRef.current.strike(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
+      return;
+    }
+
+    onAnimComplete(lastAnim.id);
+  }, [lastAnim, onAnimComplete, showCornerNotice]);
 
   // 快捷将白球放入 D上区 或 D下区（无需手动瞄准）
   const placeCueInZone = useCallback((zone: 'D_TOP' | 'D_BOT') => {
@@ -632,6 +680,7 @@ export function TableStage({
           const breakResult = resolveBreakBranch(sim.dZone, 72, 0, 0);
           const doneReq = sim.req;
           autoBreakSimRef.current = null;
+          refreshBankCheck();
           showCornerNotice('正常击球，球权转换');
           onShotComplete({
             requestId: doneReq.requestId,
@@ -669,11 +718,26 @@ export function TableStage({
           },
         });
 
-        if (finished && activeRequestRef.current) {
+        if (finished && pendingCardAnimRef.current) {
+          const { cmd } = pendingCardAnimRef.current;
+          pendingCardAnimRef.current = null;
+          world.respotPottedColors();
+          setOverlayBanner(null);
+          if (cmd.popupText) {
+            showCornerNotice(
+              cmd.subText && cmd.subText !== 'demo_setup'
+                ? `${cmd.subText} · ${cmd.popupText}`
+                : cmd.popupText,
+            );
+          }
+          refreshBankCheck();
+          onAnimComplete(cmd.id);
+        } else if (finished && activeRequestRef.current) {
           const req = activeRequestRef.current;
           const outcome = world.buildOutcome('red');
           // 斯诺克规则：仍有红球在台时，落袋的彩球立即复位至官方点位
           world.respotPottedColors();
+          refreshBankCheck();
           const finalNorm = worldToNorm(outcome.cueBallFinalX, outcome.cueBallFinalY);
 
           const playerHpDelta = outcome.foul ? -outcome.foulPoints : 0;
@@ -849,13 +913,12 @@ export function TableStage({
         }
       }
 
-      // C. 脚本演出推进
+      // C. 塞尔比防守过场演出推进（其余卡牌碰撞均已走真实物理引擎）
       if (activeScriptRef.current) {
         const anim = activeScriptRef.current;
         anim.elapsedMs += dtMs;
         const t = Math.min(1, anim.elapsedMs / anim.durationMs);
         const cue = world.getCueBall();
-        const target = world.balls.find((b) => b.id === 'anim_target');
 
         if (anim.cmd.animType === 'selby_snooker_defense') {
           const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -865,75 +928,7 @@ export function TableStage({
           }
           if (t >= 0.85 && !anim.pocketFired) {
             anim.pocketFired = true;
-            showToast('斯诺克封锁完成！', '#E11D48', '白球被藏在彩球之后，轮到你解球！');
-          }
-        } else if (anim.cmd.animType === 'chalk_buff') {
-          if (t >= 0.35 && !anim.impactFired) {
-            anim.impactFired = true;
-            if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#38BDF8', 18);
-            showToast(anim.cmd.popupText ?? '巧粉增益！', '#38BDF8', anim.cmd.subText);
-          }
-        } else {
-          if (t < 0.35) {
-            const p = t / 0.35;
-            if (cue) {
-              cue.x = anim.fromCue.x + (anim.targetBallStart.x - anim.fromCue.x) * p;
-              cue.y = anim.fromCue.y + (anim.targetBallStart.y - anim.fromCue.y) * p;
-            }
-          } else {
-            if (!anim.impactFired) {
-              anim.impactFired = true;
-              soundManager.playSfx('ball.hit.medium', anim.cmd.isCrit ? 0.95 : 0.7);
-              scene3dRef.current?.spawnSparks(anim.targetBallStart.x, anim.targetBallStart.y, '#E2B857', 12);
-              if (anim.cmd.isCrit || anim.cmd.animType === 'forced_defeat_combo') {
-                shakeRef.current = 1.2;
-              }
-            }
-            const p = (t - 0.35) / 0.65;
-            if (cue) {
-              cue.x = anim.targetBallStart.x + (anim.cueEnd.x - anim.targetBallStart.x) * p;
-              cue.y = anim.targetBallStart.y + (anim.cueEnd.y - anim.targetBallStart.y) * p;
-            }
-            if (
-              target &&
-              anim.cmd.animType !== 'defense_snooker' &&
-              anim.cmd.animType !== 'defense_safety'
-            ) {
-              if (anim.midBounce) {
-                if (p < 0.5) {
-                  const bp = p / 0.5;
-                  target.x = anim.targetBallStart.x + (anim.midBounce.x - anim.targetBallStart.x) * bp;
-                  target.y = anim.targetBallStart.y + (anim.midBounce.y - anim.targetBallStart.y) * bp;
-                } else {
-                  const bp = (p - 0.5) / 0.5;
-                  target.x = anim.midBounce.x + (anim.targetPocket.x - anim.midBounce.x) * bp;
-                  target.y = anim.midBounce.y + (anim.targetPocket.y - anim.midBounce.y) * bp;
-                }
-              } else {
-                target.x = anim.targetBallStart.x + (anim.targetPocket.x - anim.targetBallStart.x) * p;
-                target.y = anim.targetBallStart.y + (anim.targetPocket.y - anim.targetBallStart.y) * p;
-              }
-              if (p >= 0.92 && !anim.pocketFired) {
-                anim.pocketFired = true;
-                target.potted = true;
-                soundManager.playSfx('pocket.corner.medium', 0.85);
-                scene3dRef.current?.spawnSparks(anim.targetPocket.x, anim.targetPocket.y, '#E2B857', 16);
-                if (anim.cmd.popupText) {
-                  showToast(
-                    anim.cmd.popupText,
-                    anim.cmd.animType === 'enemy_attack' || anim.cmd.animType === 'forced_defeat_combo'
-                      ? '#E11D48'
-                      : '#E2B857',
-                    anim.cmd.subText,
-                  );
-                }
-              }
-            } else if (p >= 0.65 && !anim.pocketFired) {
-              anim.pocketFired = true;
-              if (anim.cmd.popupText) {
-                showToast(anim.cmd.popupText, '#38BDF8', anim.cmd.subText);
-              }
-            }
+            showCornerNotice('斯诺克封锁完成，轮到你解球');
           }
         }
 
@@ -941,6 +936,7 @@ export function TableStage({
           const doneId = anim.cmd.id;
           activeScriptRef.current = null;
           setOverlayBanner(null);
+          refreshBankCheck();
           onAnimComplete(doneId);
         }
       }
@@ -955,6 +951,7 @@ export function TableStage({
           !world.isSimulating &&
           !cueGlideRef.current &&
           !autoBreakSimRef.current &&
+          !pendingCardAnimRef.current &&
           !activeScriptRef.current,
       );
 
@@ -999,10 +996,10 @@ export function TableStage({
     onAnimComplete,
     onShotComplete,
     powerPercent,
+    refreshBankCheck,
     shotLocked,
     showCornerNotice,
     showDZoneDebug,
-    showToast,
   ]);
 
   // 3D 指针交互：
@@ -1175,23 +1172,6 @@ export function TableStage({
             style={{ color: overlayBanner.accent }}
           >
             {overlayBanner.text}
-          </div>
-        )}
-
-        {/* 结算飘字（无框细体纯文字） */}
-        {toast && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center justify-center px-4 text-center">
-            <div
-              className="text-2xl font-light tracking-widest drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
-              style={{ color: toast.color }}
-            >
-              {toast.title}
-            </div>
-            {toast.subtitle && (
-              <div className="mt-1 text-xs font-light tracking-wide text-slate-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                {toast.subtitle}
-              </div>
-            )}
           </div>
         )}
       </div>

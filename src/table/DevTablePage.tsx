@@ -9,6 +9,7 @@ import type {
 } from '../shared/types';
 import { soundManager } from '../audio/soundManager';
 import { TableStage } from './TableStage';
+import type { BankShotCheckResult } from './physics/cardShots';
 import { FIXED_SHOT_PRESETS } from './presets/shotPresets';
 
 interface LogEntry {
@@ -32,10 +33,23 @@ const PRESET_LIST: FixedShotPresetId[] = [
   'selby_escape_2',
 ];
 
-const CARD_ANIM_TESTS: Array<{ label: string; animType: TableAnimType; popup: string; crit?: boolean }> = [
+const CARD_ANIM_TESTS: Array<{
+  label: string;
+  animType: TableAnimType;
+  popup: string;
+  subTextOverride?: string;
+  crit?: boolean;
+}> = [
   { label: '直球进袋', animType: 'pot_direct', popup: '-24' },
   { label: '长台重炮', animType: 'pot_long', popup: '-58', crit: true },
-  { label: '一库翻袋', animType: 'pot_bank', popup: '-46', crit: true },
+  { label: '一库翻袋（当前台面实打）', animType: 'pot_bank', popup: '-46', crit: true },
+  {
+    label: '一库翻袋（经典下库翻右上演示局）',
+    animType: 'pot_bank',
+    popup: '-46',
+    subTextOverride: 'demo_setup',
+    crit: true,
+  },
   { label: '巧粉增益', animType: 'chalk_buff', popup: '+15 专注' },
   { label: '斯诺克防守', animType: 'defense_snooker', popup: '+10 护盾' },
   { label: '塞尔比做斯诺克', animType: 'selby_snooker_defense', popup: '完全封锁' },
@@ -68,6 +82,7 @@ export function DevTablePage() {
   const [playerHp, setPlayerHp] = useState(100);
   const [enemyHp, setEnemyHp] = useState(100);
   const [lastHpNote, setLastHpNote] = useState<string>('');
+  const [bankCheck, setBankCheck] = useState<BankShotCheckResult | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   const pushLog = useCallback((tag: string, payload: unknown) => {
@@ -120,7 +135,7 @@ export function DevTablePage() {
       animType: item.animType,
       ballColor: 'red',
       popupText: item.popup,
-      subText: item.label,
+      subText: item.subTextOverride ?? item.label,
       isCrit: item.crit,
       targetEscapePresetId: 'selby_escape_1',
     });
@@ -290,6 +305,7 @@ export function DevTablePage() {
               pendingShot={pendingShot}
               onAnimComplete={handleAnimComplete}
               onShotComplete={handleShotComplete}
+              onBankCheckChange={setBankCheck}
               showDZoneDebug={showDZoneDebug}
               resetNonce={resetNonce}
             />
@@ -331,20 +347,42 @@ export function DevTablePage() {
                 })}
               </div>
 
-              <div className="mb-2 mt-4 text-xs font-bold text-[#38BDF8]">
-                2. 卡牌对战脚本演出 & 塞尔比防守过场
+              <div className="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-[#38BDF8]">
+                  2. 卡牌对战真实物理碰撞演出 & 塞尔比防守过场
+                </span>
+                {bankCheck && (
+                  <span
+                    className={`text-[11px] ${
+                      bankCheck.playable ? 'text-emerald-300' : 'text-slate-400'
+                    }`}
+                  >
+                    一库翻袋前置校验：{bankCheck.playable ? `✓ ${bankCheck.solution?.summary}` : '✗ 当前台面无真实翻袋线路'}
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {CARD_ANIM_TESTS.map((item) => (
-                  <button
-                    key={item.animType}
-                    type="button"
-                    onClick={() => triggerCardAnim(item)}
-                    className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 hover:border-[#38BDF8] hover:text-[#38BDF8]"
-                  >
-                    {item.label}
-                  </button>
-                ))}
+                {CARD_ANIM_TESTS.map((item) => {
+                  const isLiveBankBtn =
+                    item.animType === 'pot_bank' && item.subTextOverride !== 'demo_setup';
+                  const liveBankBlocked = Boolean(isLiveBankBtn && bankCheck && !bankCheck.playable);
+                  return (
+                    <button
+                      key={`${item.animType}_${item.label}`}
+                      type="button"
+                      onClick={() => triggerCardAnim(item)}
+                      className={`rounded border px-2.5 py-1.5 text-xs transition ${
+                        liveBankBlocked
+                          ? 'border-slate-800 bg-slate-900/50 text-slate-500 hover:border-rose-500/40'
+                          : isLiveBankBtn && bankCheck?.playable
+                            ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60'
+                            : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-[#38BDF8] hover:text-[#38BDF8]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>
