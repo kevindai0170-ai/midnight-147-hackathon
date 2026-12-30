@@ -1,5 +1,5 @@
 import './camera.css';
-import { booths, roundTables, snooker, height, nearby, residents, route, walkable, width, type Point, type Resident } from './world';
+import { booths, guestAt, roundTables, snooker, height, nearby, residents, route, walkable, width, type Point, type Resident } from './world';
 import { person, type Player } from './sprites';
 
 const directions: Record<string, [number, number]> = {
@@ -137,7 +137,7 @@ export function startScene(canvas: HTMLCanvasElement, player: Player,
     const x = (event.clientX - rect.left) * width / rect.width;
     const y = (event.clientY - rect.top) * height / rect.height;
     stop();
-    guest = residents.find(npc => Math.abs(x - npc.x) <= 40 && y >= npc.y - (npc.destination ? 78 : 94) && y <= npc.y + 8);
+    guest = guestAt(x, y);
     if (guest && guest === current) {
       talk(guest);
       return;

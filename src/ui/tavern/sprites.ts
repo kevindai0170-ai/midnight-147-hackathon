@@ -18,8 +18,8 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
   const player = 'stride' in actor;
   const action = player ? 'walk' : actor.action;
   const style = player ? undefined : actor.style;
-  const seated = ['toast', 'read', 'talk', 'think', 'drum', 'chalk'].includes(action);
-  const behind = action === 'polish' || action === 'repair';
+  const seated = ['toast', 'read', 'talk', 'think', 'drum', 'chalk', 'tea', 'clap'].includes(action);
+  const behind = action === 'polish' || action === 'repair' || (!player && actor.rearSeat);
   const left = player ? actor.facing === 'left' : actor.left;
   const back = player && actor.facing === 'up';
   const face = player && actor.facing === 'down';
@@ -49,7 +49,7 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(x - 2, 25 + y, 5, 2, ink);
       box(x - 1, 25 + y, 3, 1, '#504751');
     }
-  } else if (seated) {
+  } else if (seated && !behind) {
     box(-5, 17, 12, 4, ink);
     box(3, 19, 5, 6, ink);
     box(-3, 18, 9, 2, '#423c49');
@@ -90,7 +90,7 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
   box(4, 12, 3, 7, ink);
   box(4, 13, 2, 5, sleeve);
   if (style === 'waves' || style === 'bob') {
-    // A teal jacket and scarf for Beth, a dark band shirt for Nora.
+    // Scarf or band shirt.
     box(-6, 13, 3, 4, vest);
     box(4, 13, 2, 4, vest);
     box(-3, 12, 7, 4, style === 'waves' ? '#cf4d44' : '#241b33');
@@ -105,7 +105,9 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
     box(-2, 13, 5, 1, ink);
     box(0, 13, 1, 2, brass);
   }
-  if (!behind && action !== 'drum' && action !== 'chalk' && action !== 'read') hand(-6 - Math.sign(step), 17 - Math.abs(step));
+  if (!['drum', 'chalk', 'read', 'clap', 'polish', 'repair'].includes(action)) {
+    hand(-6 - Math.sign(step), 17 - Math.abs(step));
+  }
   if (player) {
     // A cue with a light shaft, dark wrap and chalked tip.
     box(7, 3, 2, 24, ink);
@@ -297,6 +299,25 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       hand(4, 11 + nod);
       box(-4, 16, 9, 2, shirt);
       hand(5, 17);
+      break;
+    }
+    case 'tea': {
+      const y = 14 - gesture;
+      const x = 6 - Math.floor(gesture / 2);
+      box(x - 1, y - 1, 7, 6, ink);
+      box(x + 4, y, 3, 3, shirt);
+      box(x + 5, y + 1, 1, 1, ink);
+      box(x, y, 5, 4, '#c8e2e6');
+      box(x, y, 5, 1, '#8c4b25');
+      box(x, y + 1, 4, 2, shirt);
+      hand(x - 2, y + 2);
+      break;
+    }
+    case 'clap': {
+      const gap = phase > 0.35 ? Math.round(Math.abs(Math.sin(t * 8)) * 3) : 4;
+      box(-5, 15, 10, 2, shirt);
+      hand(-2 - gap, 14 + nod);
+      hand(1 + gap, 14 + nod);
       break;
     }
     case 'toast': {

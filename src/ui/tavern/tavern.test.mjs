@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/ui/tavern/tavern.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { booths, boothRows, roundSeats, roundTables, entrance, nearby, residents, route, walkable } from './world.ts';
+import { booths, boothRows, roundSeats, roundTables, entrance, guestAt, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 
 test('大厅人物使用独立的英文名和中文对白', () => {
@@ -46,6 +46,21 @@ test('斜放的椅子不会被穿过，六张圆桌之间仍可绕行到装备�
     assert.ok(Math.hypot(start.x - x, start.y - y) < 8);
   }
   assert.equal(nearby(start)?.destination, 'shop');
+});
+
+test('同桌客人各有可点选的面部和可独立触发的交互位置', () => {
+  const counts = booths.map(([x, y]) => residents.filter(n =>
+    Math.abs(n.x - x) < 93 && Math.abs(n.y - y) < 60).length);
+  assert.ok(counts.every(count => count >= 2));
+  assert.ok(counts.includes(4));
+  for (const npc of residents) {
+    for (const offset of [-12, 0, 12]) {
+      assert.equal(guestAt(npc.x + offset, npc.y - 51), npc, npc.name);
+      assert.equal(nearby({ x: npc.approach.x + offset, y: npc.approach.y }), npc, npc.name);
+    }
+    assert.ok(walkable(npc.approach.x, npc.approach.y), npc.name);
+  }
+  assert.equal(guestAt(entrance.x, entrance.y), undefined);
 });
 
 test('从入口依次拜访所有 NPC，路径不穿墙，对话对象正确', () => {

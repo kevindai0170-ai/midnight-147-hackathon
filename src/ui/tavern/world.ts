@@ -8,7 +8,8 @@ export interface Resident extends Point {
   role: string;
   lines: [string, ...string[]];
   style?: 'ponytail' | 'bob' | 'waves' | 'bun' | 'braid';
-  action: 'polish' | 'repair' | 'hat' | 'toast' | 'read' | 'talk' | 'think' | 'drum' | 'chalk';
+  action: 'polish' | 'repair' | 'hat' | 'toast' | 'read' | 'talk' | 'think' | 'drum' | 'chalk' | 'tea' | 'clap';
+  rearSeat?: boolean;
   destination?: 'match' | 'shop';
   vest: string;
   hair: string;
@@ -139,6 +140,102 @@ export const residents: Resident[] = [
     ],
   },
   {
+    name: 'Leo Marshall', role: '乐队主唱', action: 'tea', rearSeat: true,
+    x: 693, y: 207, vest: '#355a83', hair: '#69341d', left: true, approach: { x: 690, y: 337 },
+    lines: [
+      '那天翻唱 Pulp，我嗓子哑了。Nora 说没人发现。第二天酒馆就贴了张告示，招主唱。',
+      '这杯茶是 Beth 泡的，蜂蜜、柠檬，还有一张写着“今晚别唱”的小纸条。',
+    ],
+  },
+  {
+    name: 'Priya Patel', role: '贝斯手', action: 'talk', style: 'braid', rearSeat: true,
+    x: 749, y: 207, vest: '#bb7132', hair: '#302031', approach: { x: 752, y: 337 },
+    lines: [
+      '我们四个有个规矩，谁排练迟到谁请一轮。鼓手连着三周准时了，真叫人失望。',
+      '隔壁桌问我贝斯到底有什么用。我停了两小节，他们的脚也跟着停了。',
+    ],
+  },
+  {
+    name: 'Ruth Miller', role: '剧院裁缝', action: 'tea', style: 'bun', rearSeat: true,
+    x: 1036, y: 454, vest: '#30646b', hair: '#a6a2ab', approach: { x: 1036, y: 567 },
+    lines: [
+      'Ivy 让我把制服口袋缝浅点。她说世锦赛一结束，能从里头掏出半斤薄荷糖纸。',
+      '有位选手临上场才发现马甲掉了颗扣子。我给他缝好了，他倒问我能不能把手也缝稳点。',
+    ],
+  },
+  {
+    name: 'Owen Briggs', role: '灯光师', action: 'talk',
+    x: 1096, y: 505, vest: '#85562a', hair: '#241e25', left: true, approach: { x: 1102, y: 575 },
+    lines: [
+      '有人问克鲁斯堡哪盏灯最贵。大概是观众席上那块忘了调暗的手机屏幕，能换来全场的白眼。',
+      '今晚值班的同事给我留了座。看见这张台没有？灯打得好，连粉印都像颗白球。',
+    ],
+  },
+  {
+    name: 'Daisy Foster', role: '联赛领队', action: 'clap', style: 'ponytail', rearSeat: true,
+    x: 1265, y: 454, vest: '#9a3847', hair: '#a94b2e', approach: { x: 1264, y: 572 },
+    lines: [
+      '我妹妹连赢两局，Alf 又把赛制改了。我正等着看他输到第几局才肯说实话。',
+      '我给 Millie 报名时写了“稳重”。她看完没说话，转头选了张最难的长台来开局。',
+    ],
+  },
+  {
+    name: 'Ted Lawson', role: '钢厂老工友', action: 'tea',
+    x: 1436, y: 505, vest: '#35516c', hair: '#bcb5a1', approach: { x: 1440, y: 573 },
+    lines: [
+      'Stan 说这桌离暖气近。你伸手摸摸，热的是他那壶茶。',
+      '以前厂里夜班散得晚，老板会给我们留盏灯。现在换我俩等他打烊，送他回家。',
+    ],
+  },
+  {
+    name: 'Ada Finch', role: '报社校对', action: 'talk', style: 'bob', rearSeat: true,
+    x: 1036, y: 670, vest: '#5f4890', hair: '#38212c', approach: { x: 1024, y: 794 },
+    lines: [
+      'Evelyn 的稿子里写着“一杆一百七十四分”。我把数字调了个个儿，她倒说原来那个更能卖报。',
+      '编辑终于发现自己的德比预测少了一半。好在删掉的那半，正是他猜错的比分。',
+    ],
+  },
+  {
+    name: 'Finn Doyle', role: '客队门将', action: 'toast',
+    x: 1205, y: 720, vest: '#317643', hair: '#b06537', approach: { x: 1190, y: 791 },
+    lines: [
+      '今晚扑了两个点球，进门却没接住老板扔来的那包薯片。别跟我们教练说。',
+      '我喜欢看斯诺克。球进袋的时候，全场鼓掌，我也终于能跟着拍手了。',
+    ],
+  },
+  {
+    name: 'Maya Khan', role: '五人制队长', action: 'clap', style: 'braid', rearSeat: true,
+    x: 1265, y: 670, vest: '#195d89', hair: '#30232b', approach: { x: 1264, y: 789 },
+    lines: [
+      'Finn 说自己扑了两个点球。你问问他，第二个是不是他自己绊人送的？',
+      '我们队训练费涨了，我提议改练斯诺克。至少这儿的草皮不会积水。',
+    ],
+  },
+  {
+    name: 'Kit Wilson', role: '球场解说员', action: 'talk',
+    x: 1325, y: 720, vest: '#924238', hair: '#593524', left: true, approach: { x: 1335, y: 790 },
+    lines: [
+      '解说足球可以喊到破音。头一回解说斯诺克，我低声说了句“好球”，隔壁台都回头了。',
+      '点球那会儿我喊得太响，把耳机震掉了。等戴回去，导播已经在播天气了。',
+    ],
+  },
+  {
+    name: 'Holly Fox', role: '独立厂牌主理人', action: 'tea', style: 'waves',
+    x: 1556, y: 720, vest: '#334d86', hair: '#d18845', left: true, approach: { x: 1555, y: 788 },
+    lines: [
+      'Grace 拍的这张照片正好拿来做封面。只要把酒保手里的半份炸鱼薯条裁掉。',
+      '首批黑胶压了五百张，乐队买走四张。我妈买了十二张，还问我什么时候能上班。',
+    ],
+  },
+  {
+    name: 'Edie Wood', role: '酒馆联赛裁判', action: 'think', style: 'bun',
+    x: 604, y: 450, vest: '#34455e', hair: '#9b6442', approach: { x: 535, y: 461 },
+    lines: [
+      '大家都说这张圆桌坐得舒服。其实是因为从这儿看过去，刚好能瞧见谁偷偷挪了白球。',
+      '每次有人问我手套怎么洗得这么白，我都说是职业秘密。秘密就是我带了三副。',
+    ],
+  },
+  {
     name: 'Grace Holt', role: '巡演摄影师', action: 'read', style: 'waves',
     x: 1435, y: 720, vest: '#88572e', hair: '#744048', approach: { x: 1410, y: 789 },
     lines: [
@@ -182,6 +279,23 @@ const solids = [
 export function walkable(x: number, y: number) {
   return x >= 76 && x <= 1595 && y >= 147 && y <= 870 &&
     !solids.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b);
+}
+
+// Prefer the closest face where the hit areas of adjoining seats overlap.
+export function guestAt(x: number, y: number) {
+  let selected: Resident | undefined;
+  let best = Infinity;
+  for (const npc of residents) {
+    const dx = x - npc.x;
+    const dy = y - npc.y;
+    if (Math.abs(dx) > 40 || dy < (npc.destination ? -78 : -94) || dy > 8) continue;
+    const distance = Math.hypot(dx, dy + (npc.action === 'hat' ? 74 : 51));
+    if (distance < best) {
+      selected = npc;
+      best = distance;
+    }
+  }
+  return selected;
 }
 
 export function nearby(p: Point) {
