@@ -167,10 +167,10 @@ export function DevTablePage() {
         <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[#E2B857]">
-              Midnight 147 · Member B Physics Workbench (`/?dev=table`)
+              Midnight 147 · Member B 3D-POOL WebGL Workbench (`/?dev=table`)
             </p>
             <h1 className="text-xl font-bold text-white">
-              成员 B 球桌物理引擎与 12 套固定球型调试台
+              成员 B 3D-POOL 真实物理球桌与 12 套固定球型调试台（Three.js）
             </h1>
           </div>
 

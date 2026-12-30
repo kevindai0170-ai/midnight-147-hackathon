@@ -16,8 +16,6 @@ import {
   D_ZONE_LABELS,
   PLAY_AREA,
   POCKETS,
-  TABLE_HEIGHT,
-  TABLE_WIDTH,
   clampToDZone,
   getDZoneRegion,
   isPointNearDZone,
@@ -31,16 +29,12 @@ import {
   resolveBreakBranch,
 } from './presets/breakBranches';
 import { FIXED_SHOT_PRESETS, createBallsFromPreset } from './presets/shotPresets';
-import {
-  type FloatingPopup,
-  type SparkParticle,
-  renderSnookerTable,
-} from './render/tableRenderer';
+import { type CameraMode3D, SnookerTable3D } from './render3d/SnookerTable3D';
 
 interface ExtendedTableStageProps extends TableStageProps {
-  /** 仅调试模式使用：开启 D 区 3 分区可视化网格 */
+  /** 调试用：显示 D 区 3 分区颜色覆盖层 */
   showDZoneDebug?: boolean;
-  /** 强制重摆计数器（调试用） */
+  /** 强制重摆计数器 */
   resetNonce?: number;
 }
 
@@ -67,6 +61,13 @@ interface CueGlideAnim {
   pendingResult: PhysicsShotResult;
 }
 
+interface ToastPopup {
+  id: number;
+  title: string;
+  subtitle?: string;
+  color: string;
+}
+
 const SPIN_LABELS: Record<string, string> = {
   '-1,-1': '高左塞',
   '0,-1': '高杆',
@@ -79,15 +80,19 @@ const SPIN_LABELS: Record<string, string> = {
   '1,1': '低右塞',
 };
 
+const CAMERA_MODE_LABELS: Record<CameraMode3D, string> = {
+  cue_3d: '3D 跟杆瞄准',
+  broadcast_3d: '3D 斜俯视',
+  top_3d: '3D 战术顶视',
+};
+
 /**
- * 午夜 147 — 成员 B 核心球桌组件（严格实现 TableStageProps 契约）
+ * 午夜 147 — 成员 B 核心 3D-POOL 球桌舞台组件（严格遵守 TableStageProps 契约）
  *
- * 支持 5 大模式：
- * 1. 先手开球（break_free）：D区自由放白球（底层3分区）+ 力度 + 9宫格打点 → 6分支
- * 2. 后手第一杆（second_aim_only）：锁定力度与打点，仅允许瞄准 → 打进/未进 2分支
- * 3. 常规/塞尔比斩杀收官杆（finisher_shot）：每关 3 套递增固定球型 + 塞尔比未进定格固定位
- * 4. 塞尔比斯诺克防守演出 & 真实物理解球（selby_snooker_defense / selby_escape）
- * 5. 卡牌对战脚本进袋/防守/必败演出（TableAnimCommand）
+ * 底层采用确定性 2D 子步进物理引擎，顶层采用开源 Three.js WebGL 实时 3D 渲染：
+ * - 真实 PBR 台呢/红木/黄铜/绿罩台球吊灯 + 实时软阴影 + 6点花纹白球四元数滚动 + 真实落袋下坠
+ * - 支持 3D 跟杆低视角 / 3D 经典斜俯视 / 3D 顶视一键切换（快捷键 V）
+ * - 完整支持 v0.7 全部 5 大模式：先手 D 区 6 分支、后手仅瞄准 2 分支、3 关递增斩杀、塞尔比防守与解球、卡牌演出
  */
 export function TableStage({
   phase,
@@ -100,20 +105,25 @@ export function TableStage({
   showDZoneDebug = false,
   resetNonce = 0,
 }: ExtendedTableStageProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const scene3dRef = useRef<SnookerTable3D | null>(null);
   const worldRef = useRef(new SnookerPhysicsWorld());
 
+  const [cameraMode, setCameraMode] = useState<CameraMode3D>('broadcast_3d');
   const [powerPercent, setPowerPercent] = useState(55);
-  const [tipX, setTipX] = useState<number>(0); // -1 | 0 | 1
-  const [tipY, setTipY] = useState<number>(0); // -1 | 0 | 1
+  const [tipX, setTipX] = useState<number>(0);
+  const [tipY, setTipY] = useState<number>(0);
   const [dZone, setDZone] = useState<DZoneRegion>('D_MID');
   const [shotLocked, setShotLocked] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
+  const [toast, setToast] = useState<ToastPopup | null>(null);
+  const [overlayBanner, setOverlayBanner] = useState<{ text: string; accent: string } | null>(null);
 
   const aimAngleRef = useRef(0);
+  const cameraModeRef = useRef<CameraMode3D>('broadcast_3d');
   const draggingCueRef = useRef(false);
-  const particlesRef = useRef<SparkParticle[]>([]);
-  const popupsRef = useRef<FloatingPopup[]>([]);
+  const orbitDraggingRef = useRef(false);
+  const lastPointerXRef = useRef(0);
   const shakeRef = useRef(0);
   const activeScriptRef = useRef<ActiveScriptAnim | null>(null);
   const cueGlideRef = useRef<CueGlideAnim | null>(null);
@@ -126,45 +136,22 @@ export function TableStage({
     tipY: number;
   }>({ dZone: 'D_MID', powerPercent: 55, tipX: 0, tipY: 0 });
 
-  // 初始化音效（懒加载，无阻断）
+  useEffect(() => {
+    cameraModeRef.current = cameraMode;
+  }, [cameraMode]);
+
   useEffect(() => {
     void soundManager.init();
   }, []);
 
-  const spawnSparks = useCallback((x: number, y: number, color: string, count = 10) => {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = 1.2 + Math.random() * 4.2;
-      particlesRef.current.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        life: 0.35 + Math.random() * 0.25,
-        maxLife: 0.6,
-        color,
-        size: 2.5 + Math.random() * 2.5,
-      });
-    }
+  const showToast = useCallback((title: string, color = '#E2B857', subtitle?: string) => {
+    const id = Date.now() + Math.random();
+    setToast({ id, title, subtitle, color });
+    window.setTimeout(() => {
+      setToast((curr) => (curr?.id === id ? null : curr));
+    }, 2200);
   }, []);
 
-  const spawnPopup = useCallback(
-    (x: number, y: number, text: string, color = '#E2B857', subText?: string, isCrit = false) => {
-      popupsRef.current.push({
-        x,
-        y,
-        text,
-        subText,
-        color,
-        life: 1.15,
-        maxLife: 1.15,
-        isCrit,
-      });
-    },
-    [],
-  );
-
-  // 当前交互是否处于真实物理可操作态
   const isPhysicsInteractive = Boolean(
     pendingShot &&
       (phase === 'OPENING_BREAK' ||
@@ -176,7 +163,27 @@ export function TableStage({
   const isBreakMode = Boolean(pendingShot?.mode === 'break_free' && isPhysicsInteractive);
   const lockPowerAndSpin = Boolean(pendingShot?.lockPowerAndSpin);
 
-  // 加载物理请求对应的固定球型（或 D 区开球摆球）
+  // 初始化 Three.js 3D 球桌实例与自适应 ResizeObserver
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+
+    const table3d = new SnookerTable3D(el);
+    scene3dRef.current = table3d;
+
+    const observer = new ResizeObserver(() => {
+      table3d.resize();
+    });
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+      table3d.dispose();
+      scene3dRef.current = null;
+    };
+  }, []);
+
+  // 加载物理请求对应的固定球型或 D 区开球
   useEffect(() => {
     if (!pendingShot) {
       activeRequestRef.current = null;
@@ -186,20 +193,20 @@ export function TableStage({
     activeRequestRef.current = pendingShot;
     activeScriptRef.current = null;
     cueGlideRef.current = null;
+    setOverlayBanner(null);
     setShotLocked(false);
 
     if (pendingShot.mode === 'break_free') {
       const rack = createBreakRackBalls();
       worldRef.current.loadBalls(rack, 1.05);
       const cue = worldRef.current.getCueBall();
-      if (cue) {
-        setDZone(getDZoneRegion(cue.y));
-      }
-      aimAngleRef.current = 0; // 默认直指右侧红球堆
+      if (cue) setDZone(getDZoneRegion(cue.y));
+      aimAngleRef.current = 0;
       setPowerPercent(68);
       setTipX(0);
       setTipY(0);
-      setStatusBanner('先手开球：可在 D 区自由拖动白球，选好力度与打点后点击出杆');
+      setCameraMode('broadcast_3d');
+      setStatusBanner('先手开球：在 D 区拖动白球，调好力度与打点后点击台面或按空格出杆');
       return;
     }
 
@@ -209,12 +216,10 @@ export function TableStage({
         const balls = createBallsFromPreset(preset);
         worldRef.current.loadBalls(balls, preset.pocketAssist);
 
-        // 自动把初始准星指向目标球方向（解球模式指向建议上库反射点！）
         const cue = worldRef.current.getCueBall();
         const target = worldRef.current.balls.find((b) => b.isTarget);
         if (cue && target) {
           if (preset.showCushionBounce) {
-            // 默认指向大概上库反弹方向，方便玩家直觉微调
             const mirrorY = PLAY_AREA.top + BALL_RADIUS - (target.y - (PLAY_AREA.top + BALL_RADIUS));
             aimAngleRef.current = Math.atan2(mirrorY - cue.y, target.x - cue.x);
           } else {
@@ -222,11 +227,14 @@ export function TableStage({
           }
         }
 
+        // 解球默认斜俯视方便看全库反弹线；斩杀/后手首杆默认 3D-POOL 低视角跟杆瞄准！
+        setCameraMode(preset.showCushionBounce ? 'broadcast_3d' : 'cue_3d');
+
         if (pendingShot.lockPowerAndSpin) {
           setPowerPercent(preset.lockedPowerPercent ?? 58);
           setTipX(0);
           setTipY(0);
-          setStatusBanner('后手首杆：力度与打点已锁定，仅移动鼠标瞄准并点击出杆');
+          setStatusBanner('后手首杆（仅瞄准）：力度与打点已锁定 · 按住拖动旋转瞄准，空格或点「出杆」击球');
         } else {
           setPowerPercent(preset.mode === 'selby_escape' ? 56 : 52);
           setTipX(0);
@@ -237,11 +245,9 @@ export function TableStage({
     }
   }, [pendingShot, resetNonce]);
 
-  // 平时卡牌模式（无 pendingShot 时）初始化静态展示桌
+  // 无物理请求时的静态卡牌展示桌
   useEffect(() => {
-    if (pendingShot) return;
-    if (activeScriptRef.current) return;
-
+    if (pendingShot || activeScriptRef.current) return;
     const specs: Array<{ id: string; color: BallColor | 'cue'; x: number; y: number }> = [
       { id: 'cue', color: 'cue', ...normToWorld(0.32, 0.52) },
       { id: 'green', color: 'green', x: BAULK_X, y: D_CENTER_Y - D_RADIUS },
@@ -262,15 +268,15 @@ export function TableStage({
     worldRef.current.loadBalls(specs, 1.1);
   }, [pendingShot, redsLeft]);
 
-  // 接收成员 A 的脚本演出指令（含卡牌进袋动画 & 塞尔比斯诺克防守演出！）
+  // 接收卡牌演出与塞尔比防守动画指令
   useEffect(() => {
     if (!lastAnim || handledAnimIdRef.current === lastAnim.id) return;
     handledAnimIdRef.current = lastAnim.id;
 
-    const durationMs = lastAnim.durationMs ?? (lastAnim.animType === 'selby_snooker_defense' ? 1250 : 680);
+    const durationMs =
+      lastAnim.durationMs ?? (lastAnim.animType === 'selby_snooker_defense' ? 1300 : 680);
 
     if (lastAnim.animType === 'selby_snooker_defense') {
-      // 塞尔比做一杆斯诺克防守演出：把白球从固定位置精准推藏至目标解球球型的彩球背后
       const targetPreset = FIXED_SHOT_PRESETS[lastAnim.targetEscapePresetId ?? 'selby_escape_1'];
       const balls = createBallsFromPreset(targetPreset);
       const startCue = normToWorld(0.58, 0.36);
@@ -279,6 +285,8 @@ export function TableStage({
         b.color === 'cue' ? { ...b, x: startCue.x, y: startCue.y } : b,
       );
       worldRef.current.loadBalls(animBalls, 1.0);
+      setCameraMode('broadcast_3d');
+      setOverlayBanner({ text: '马克·塞尔比 · 正在做一杆斯诺克防守...', accent: '#E11D48' });
 
       activeScriptRef.current = {
         cmd: lastAnim,
@@ -292,11 +300,9 @@ export function TableStage({
         pocketFired: false,
       };
       soundManager.playSfx('cue.strike.medium', 0.65);
-      setStatusBanner('马克·塞尔比击球：正在做一杆斯诺克防守...');
       return;
     }
 
-    // 其余卡牌/对手脚本演出
     const ballColor: BallColor = lastAnim.ballColor ?? 'red';
     const cueStart = normToWorld(0.28, 0.56);
     const targetStart =
@@ -305,12 +311,10 @@ export function TableStage({
         : lastAnim.animType === 'pot_bank'
           ? normToWorld(0.56, 0.44)
           : normToWorld(0.60, 0.38);
-
     const targetPocket =
       lastAnim.animType === 'enemy_attack' || lastAnim.animType === 'forced_defeat_combo'
-        ? POCKETS[3] // 左下底袋
-        : POCKETS[2]; // 右上底袋
-
+        ? POCKETS[3]
+        : POCKETS[2];
     const midBounce =
       lastAnim.animType === 'pot_bank'
         ? { x: PLAY_AREA.left + PLAY_AREA.width * 0.68, y: PLAY_AREA.bottom - BALL_RADIUS }
@@ -334,6 +338,13 @@ export function TableStage({
             y: targetStart.y - (targetStart.y - cueStart.y) * 0.12,
           };
 
+    if (lastAnim.animType === 'forced_defeat_combo') {
+      setOverlayBanner({ text: '三次机会耗尽 · 对手发动必杀清台反扑！', accent: '#E11D48' });
+    } else {
+      setOverlayBanner(null);
+    }
+
+    setCameraMode('broadcast_3d');
     activeScriptRef.current = {
       cmd: lastAnim,
       elapsedMs: 0,
@@ -349,7 +360,7 @@ export function TableStage({
     soundManager.playSfx('cue.strike.medium', lastAnim.isCrit ? 0.95 : 0.65);
   }, [lastAnim]);
 
-  // 触发真实物理出杆
+  // 真实物理出杆
   const fireShot = useCallback(() => {
     const req = activeRequestRef.current;
     if (!req || shotLocked || worldRef.current.isSimulating || cueGlideRef.current) return;
@@ -372,22 +383,33 @@ export function TableStage({
     };
 
     setShotLocked(true);
+    scene3dRef.current?.triggerStrikeImpulse();
     soundManager.playSfx('cue.strike.medium', usedPower / 100);
-    if (usedPower >= 70) {
-      shakeRef.current = 5.5;
-    }
-    spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+    if (usedPower >= 70) shakeRef.current = 1.0;
+    scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
 
     worldRef.current.strike(aimAngleRef.current, usedPower, usedTipX, usedTipY);
-  }, [powerPercent, shotLocked, spawnSparks, tipX, tipY]);
+  }, [powerPercent, shotLocked, tipX, tipY]);
 
-  // 键盘支持（空格出杆、上下微调力度）
+  // 键盘快捷键（空格出杆、V 切换 3D 机位、←/→ 微调准星、↑/↓ 调力度）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'KeyV') {
+        setCameraMode((m) =>
+          m === 'cue_3d' ? 'broadcast_3d' : m === 'broadcast_3d' ? 'top_3d' : 'cue_3d',
+        );
+        return;
+      }
       if (!isPhysicsInteractive || shotLocked) return;
       if (e.code === 'Space') {
         e.preventDefault();
         fireShot();
+      } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        aimAngleRef.current -= e.shiftKey ? 0.004 : 0.018;
+      } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        aimAngleRef.current += e.shiftKey ? 0.004 : 0.018;
       } else if (!lockPowerAndSpin && e.code === 'ArrowUp') {
         e.preventDefault();
         setPowerPercent((p) => Math.min(100, p + 5));
@@ -400,7 +422,7 @@ export function TableStage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fireShot, isPhysicsInteractive, lockPowerAndSpin, shotLocked]);
 
-  // 主 60fps 渲染与物理循环
+  // 主 60fps 物理 + 3D 渲染循环
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
@@ -411,21 +433,21 @@ export function TableStage({
       const dtSec = dtMs / 1000;
       const world = worldRef.current;
 
-      // A. 推进真实物理模拟
+      // A. 物理推进
       if (world.isSimulating) {
         const finished = world.step(dtMs, {
           onBallHit: (x, y, spd) => {
             soundManager.playSfx('ball.hit.medium', Math.min(1, spd / 14));
-            spawnSparks(x, y, '#E2B857', Math.min(12, Math.ceil(spd * 0.8)));
-            if (spd > 12) shakeRef.current = Math.max(shakeRef.current, 4);
+            scene3dRef.current?.spawnSparks(x, y, '#E2B857', Math.min(12, Math.ceil(spd * 0.8)));
+            if (spd > 12) shakeRef.current = Math.max(shakeRef.current, 0.8);
           },
           onRailHit: (x, y, spd) => {
             soundManager.playSfx('rail.hit.medium', Math.min(1, spd / 14));
-            spawnSparks(x, y, '#38BDF8', 5);
+            scene3dRef.current?.spawnSparks(x, y, '#38BDF8', 5);
           },
           onPocket: (x, y, color) => {
             soundManager.playSfx('pocket.corner.medium', 0.85);
-            spawnSparks(x, y, color === 'cue' ? '#E11D48' : '#E2B857', 16);
+            scene3dRef.current?.spawnSparks(x, y, color === 'cue' ? '#E11D48' : '#E2B857', 16);
           },
         });
 
@@ -443,15 +465,12 @@ export function TableStage({
               meta.tipY,
             );
             soundManager.playSfx('result.win.match', 0.7);
-            spawnPopup(
-              TABLE_WIDTH * 0.5,
-              TABLE_HEIGHT * 0.42,
+            showToast(
               `${breakResult.branchId} · ${breakResult.branchTitle}`,
               BREAK_BRANCH_TABLE[breakResult.branchId].accentColor,
               BREAK_BRANCH_TABLE[breakResult.branchId].effectSummary,
-              true,
             );
-            const result: PhysicsShotResult = {
+            onShotComplete({
               requestId: req.requestId,
               mode: req.mode,
               breakResult,
@@ -461,31 +480,21 @@ export function TableStage({
               firstHitBall: outcome.firstHitBall,
               cueBallFinalPos: finalNorm,
               summaryText: breakResult.summaryText,
-            };
-            onShotComplete(result);
+            });
           } else if (req.mode === 'selby_escape') {
             const escaped = !outcome.foul && outcome.firstHitBall === 'red';
             if (escaped) {
               soundManager.playSfx('escape.success', 0.85);
-              spawnPopup(
-                TABLE_WIDTH * 0.5,
-                TABLE_HEIGHT * 0.42,
-                '解球成功！',
-                '#34D399',
-                '获得利用卡牌直接击败塞尔比的机会！',
-                true,
-              );
+              showToast('解球成功！', '#34D399', '获得利用卡牌直接击败塞尔比的机会！');
             } else {
               soundManager.playSfx('foul.miss', 0.8);
-              spawnPopup(
-                TABLE_WIDTH * 0.5,
-                TABLE_HEIGHT * 0.42,
+              showToast(
                 outcome.cueBallPotted ? '白球落袋 · 罚分！' : '未解到红球 · 罚分！',
                 '#E11D48',
-                '塞尔比获得少许血量回复并重回常态',
+                '塞尔比回复少许血量并切回常态',
               );
             }
-            const result: PhysicsShotResult = {
+            onShotComplete({
               requestId: req.requestId,
               mode: req.mode,
               presetId: req.presetId,
@@ -497,22 +506,17 @@ export function TableStage({
               summaryText: escaped
                 ? '一库解到红球！转入卡牌对战获得直接击败塞尔比的机会。'
                 : `解球失败（首碰：${outcome.firstHitBall ?? '空杆'}），给塞尔比罚分。`,
-            };
-            onShotComplete(result);
+            });
           } else {
-            // second_aim_only 或 finisher_shot
             const potted = outcome.targetPotted && !outcome.foul;
             if (potted) {
               soundManager.playSfx('result.win.match', 0.9);
-              spawnPopup(
-                TABLE_WIDTH * 0.5,
-                TABLE_HEIGHT * 0.42,
+              showToast(
                 req.mode === 'second_aim_only' ? '后手首杆打进！' : '一杆进袋 · 获胜！',
                 '#E2B857',
                 req.mode === 'second_aim_only' ? '进入【后手打进】强势分支' : '终结本局！',
-                true,
               );
-              const result: PhysicsShotResult = {
+              onShotComplete({
                 requestId: req.requestId,
                 mode: req.mode,
                 presetId: req.presetId,
@@ -525,11 +529,9 @@ export function TableStage({
                   req.mode === 'second_aim_only'
                     ? '后手首杆成功打进，抢得先手进入卡牌对战！'
                     : '斩杀球打进，直接获胜！',
-              };
-              onShotComplete(result);
+              });
             } else {
               soundManager.playSfx('player.miss.soft', 0.85);
-              // 塞尔比未打进：把白球平滑定格到设定好的固定位置，再回调给引擎进入塞尔比防守！
               const stopNorm =
                 req.fixedCueStopPos ??
                 (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.fixedCueStopPos : undefined);
@@ -564,20 +566,12 @@ export function TableStage({
                     durationMs: 420,
                     pendingResult: missResult,
                   };
-                  spawnPopup(
-                    stopWorld.x,
-                    stopWorld.y - 18,
-                    '白球定格固定位',
-                    '#E2B857',
-                    '塞尔比准备反手做斯诺克！',
-                  );
+                  showToast('白球定格固定位', '#E2B857', '塞尔比准备反手做斯诺克！');
                 } else {
                   onShotComplete(missResult);
                 }
               } else {
-                spawnPopup(
-                  TABLE_WIDTH * 0.5,
-                  TABLE_HEIGHT * 0.42,
+                showToast(
                   outcome.cueBallPotted ? '白球落袋 · 未打进' : '遗憾失手 · 未打进',
                   '#E11D48',
                   missResult.summaryText,
@@ -589,7 +583,7 @@ export function TableStage({
         }
       }
 
-      // B. 推进塞尔比未进后“白球平滑归位至固定点”动画
+      // B. 塞尔比未进白球平滑归位
       if (cueGlideRef.current) {
         const g = cueGlideRef.current;
         g.elapsedMs += dtMs;
@@ -607,7 +601,7 @@ export function TableStage({
         }
       }
 
-      // C. 推进脚本演出动画（卡牌进袋 / 塞尔比做斯诺克防守 / 必败清台）
+      // C. 脚本演出推进
       if (activeScriptRef.current) {
         const anim = activeScriptRef.current;
         anim.elapsedMs += dtMs;
@@ -623,29 +617,15 @@ export function TableStage({
           }
           if (t >= 0.85 && !anim.pocketFired) {
             anim.pocketFired = true;
-            spawnPopup(
-              anim.cueEnd.x,
-              anim.cueEnd.y - 24,
-              '斯诺克封锁完成！',
-              '#E11D48',
-              '白球藏在彩球之后，轮到你解球！',
-              true,
-            );
+            showToast('斯诺克封锁完成！', '#E11D48', '白球被藏在彩球之后，轮到你解球！');
           }
         } else if (anim.cmd.animType === 'chalk_buff') {
           if (t >= 0.35 && !anim.impactFired) {
             anim.impactFired = true;
-            if (cue) spawnSparks(cue.x, cue.y, '#38BDF8', 18);
-            spawnPopup(
-              TABLE_WIDTH * 0.5,
-              TABLE_HEIGHT * 0.44,
-              anim.cmd.popupText ?? '巧粉增益！',
-              '#38BDF8',
-              anim.cmd.subText,
-            );
+            if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#38BDF8', 18);
+            showToast(anim.cmd.popupText ?? '巧粉增益！', '#38BDF8', anim.cmd.subText);
           }
         } else {
-          // 撞球 + 进袋 / 防守脚本演出
           if (t < 0.35) {
             const p = t / 0.35;
             if (cue) {
@@ -656,9 +636,9 @@ export function TableStage({
             if (!anim.impactFired) {
               anim.impactFired = true;
               soundManager.playSfx('ball.hit.medium', anim.cmd.isCrit ? 0.95 : 0.7);
-              spawnSparks(anim.targetBallStart.x, anim.targetBallStart.y, '#E2B857', 12);
+              scene3dRef.current?.spawnSparks(anim.targetBallStart.x, anim.targetBallStart.y, '#E2B857', 12);
               if (anim.cmd.isCrit || anim.cmd.animType === 'forced_defeat_combo') {
-                shakeRef.current = 7;
+                shakeRef.current = 1.2;
               }
             }
             const p = (t - 0.35) / 0.65;
@@ -689,30 +669,21 @@ export function TableStage({
                 anim.pocketFired = true;
                 target.potted = true;
                 soundManager.playSfx('pocket.corner.medium', 0.85);
-                spawnSparks(anim.targetPocket.x, anim.targetPocket.y, '#E2B857', 16);
+                scene3dRef.current?.spawnSparks(anim.targetPocket.x, anim.targetPocket.y, '#E2B857', 16);
                 if (anim.cmd.popupText) {
-                  spawnPopup(
-                    TABLE_WIDTH * 0.5,
-                    TABLE_HEIGHT * 0.42,
+                  showToast(
                     anim.cmd.popupText,
                     anim.cmd.animType === 'enemy_attack' || anim.cmd.animType === 'forced_defeat_combo'
                       ? '#E11D48'
                       : '#E2B857',
                     anim.cmd.subText,
-                    Boolean(anim.cmd.isCrit),
                   );
                 }
               }
             } else if (p >= 0.65 && !anim.pocketFired) {
               anim.pocketFired = true;
               if (anim.cmd.popupText) {
-                spawnPopup(
-                  TABLE_WIDTH * 0.5,
-                  TABLE_HEIGHT * 0.42,
-                  anim.cmd.popupText,
-                  '#38BDF8',
-                  anim.cmd.subText,
-                );
+                showToast(anim.cmd.popupText, '#38BDF8', anim.cmd.subText);
               }
             }
           }
@@ -721,88 +692,54 @@ export function TableStage({
         if (t >= 1) {
           const doneId = anim.cmd.id;
           activeScriptRef.current = null;
+          setOverlayBanner(null);
           onAnimComplete(doneId);
         }
       }
 
-      // D. 粒子、飘字与震屏衰减
-      particlesRef.current = particlesRef.current
-        .map((pt) => ({
-          ...pt,
-          x: pt.x + pt.vx,
-          y: pt.y + pt.vy,
-          vx: pt.vx * 0.94,
-          vy: pt.vy * 0.94,
-          life: pt.life - dtSec,
-        }))
-        .filter((pt) => pt.life > 0);
+      // D. 3D 渲染帧同步
+      shakeRef.current *= 0.85;
+      const req = activeRequestRef.current;
+      const preset = req?.presetId ? FIXED_SHOT_PRESETS[req.presetId] : undefined;
+      const showCueAndAim = Boolean(
+        isPhysicsInteractive &&
+          !shotLocked &&
+          !world.isSimulating &&
+          !cueGlideRef.current &&
+          !activeScriptRef.current,
+      );
 
-      popupsRef.current = popupsRef.current
-        .map((pop) => ({ ...pop, life: pop.life - dtSec }))
-        .filter((pop) => pop.life > 0);
+      const aimGuide = showCueAndAim
+        ? computeAimGuide(
+            world.balls,
+            aimAngleRef.current,
+            preset?.guideLength ?? 360,
+            Boolean(preset?.showCushionBounce),
+          )
+        : null;
 
-      shakeRef.current *= 0.86;
-      const shakeOffset =
-        shakeRef.current > 0.25
-          ? {
-              x: (Math.random() - 0.5) * shakeRef.current * 2,
-              y: (Math.random() - 0.5) * shakeRef.current * 2,
-            }
-          : { x: 0, y: 0 };
+      const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
+      const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
 
-      // E. 渲染 Canvas
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const req = activeRequestRef.current;
-          const preset = req?.presetId ? FIXED_SHOT_PRESETS[req.presetId] : undefined;
-          const showCueAndAim = Boolean(
-            isPhysicsInteractive &&
-              !shotLocked &&
-              !world.isSimulating &&
-              !cueGlideRef.current &&
-              !activeScriptRef.current,
-          );
-
-          const aimGuide = showCueAndAim
-            ? computeAimGuide(
-                world.balls,
-                aimAngleRef.current,
-                preset?.guideLength ?? 360,
-                Boolean(preset?.showCushionBounce),
-              )
-            : null;
-
-          const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
-          const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
-
-          const bannerOverlay =
-            activeScriptRef.current?.cmd.animType === 'selby_snooker_defense'
-              ? { text: '马克·塞尔比 · 正在做一杆斯诺克防守...', accent: '#E11D48' }
-              : activeScriptRef.current?.cmd.animType === 'forced_defeat_combo'
-                ? { text: '三次机会耗尽 · 对手发动必杀清台反扑！', accent: '#E11D48' }
-                : null;
-
-          renderSnookerTable(ctx, {
-            balls: world.balls,
-            aimAngle: aimAngleRef.current,
-            showCueAndAim,
-            cuePullbackPx: ((lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100) * 42,
-            aimGuide,
-            isBreakMode,
-            activeDZone: dZone,
-            showDZoneDebug,
-            fixedStopMarker,
-            showSnookerSightLine: Boolean(preset?.showCushionBounce && showCueAndAim),
-            particles: particlesRef.current,
-            popups: popupsRef.current,
-            shakeOffset,
-            timeSec: now / 1000,
-            bannerOverlay,
-          });
-        }
-      }
+      scene3dRef.current?.render(
+        {
+          balls: world.balls,
+          aimAngle: aimAngleRef.current,
+          showCueAndAim,
+          cuePullbackNorm: (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100,
+          aimGuide,
+          cameraMode: cameraModeRef.current,
+          isSimulating: world.isSimulating || Boolean(activeScriptRef.current),
+          isBreakMode,
+          activeDZone: dZone,
+          showDZoneDebug,
+          fixedStopMarker,
+          showSnookerSightLine: Boolean(preset?.showCushionBounce && showCueAndAim),
+          shakeIntensity: shakeRef.current,
+          timeSec: now / 1000,
+        },
+        dtSec,
+      );
 
       rafId = requestAnimationFrame(tick);
     };
@@ -819,29 +756,32 @@ export function TableStage({
     powerPercent,
     shotLocked,
     showDZoneDebug,
-    spawnPopup,
-    spawnSparks,
+    showToast,
   ]);
 
-  // 鼠标坐标换算至逻辑 1000x560
-  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return { x: 0, y: 0 };
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * TABLE_WIDTH,
-      y: ((e.clientY - rect.top) / rect.height) * TABLE_HEIGHT,
-    };
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  // 3D 指针交互：
+  // - broadcast_3d / top_3d：Three.js 射线投射直接指向台面瞄准/D区拖球，点击直接出杆
+  // - cue_3d（3D-POOL 低视角跟杆）：按住左键左右拖动丝滑旋转机位与瞄准方向（Shift 微调）
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isPhysicsInteractive || shotLocked) return;
-    const pt = getCanvasPoint(e);
+    const table3d = scene3dRef.current;
     const cue = worldRef.current.getCueBall();
-    if (!cue) return;
+    if (!table3d || !cue) return;
 
-    // 先手开球模式：点击 D 区或白球附近 → 开始自由拖动白球位置
-    if (isBreakMode && (Math.hypot(pt.x - cue.x, pt.y - cue.y) <= BALL_RADIUS * 2.2 || isPointNearDZone(pt.x, pt.y, 14))) {
+    if (cameraMode === 'cue_3d' && !isBreakMode) {
+      orbitDraggingRef.current = true;
+      lastPointerXRef.current = e.clientX;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
+    const pt = table3d.raycastToPhysicsPx(e.clientX, e.clientY);
+    if (!pt) return;
+
+    if (
+      isBreakMode &&
+      (Math.hypot(pt.x - cue.x, pt.y - cue.y) <= BALL_RADIUS * 2.5 || isPointNearDZone(pt.x, pt.y, 16))
+    ) {
       draggingCueRef.current = true;
       const clamped = clampToDZone(pt.x, pt.y);
       cue.x = clamped.x;
@@ -851,16 +791,28 @@ export function TableStage({
       return;
     }
 
-    // 否则更新瞄准方向并立刻出杆！
     aimAngleRef.current = Math.atan2(pt.y - cue.y, pt.x - cue.x);
     fireShot();
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isPhysicsInteractive || shotLocked) return;
-    const pt = getCanvasPoint(e);
+    const table3d = scene3dRef.current;
     const cue = worldRef.current.getCueBall();
-    if (!cue) return;
+    if (!table3d || !cue) return;
+
+    if (orbitDraggingRef.current && cameraMode === 'cue_3d') {
+      const dx = e.clientX - lastPointerXRef.current;
+      lastPointerXRef.current = e.clientX;
+      const sens = e.shiftKey ? 0.0012 : 0.0042;
+      aimAngleRef.current += dx * sens;
+      return;
+    }
+
+    if (cameraMode === 'cue_3d' && !isBreakMode) return;
+
+    const pt = table3d.raycastToPhysicsPx(e.clientX, e.clientY);
+    if (!pt) return;
 
     if (draggingCueRef.current && isBreakMode) {
       const clamped = clampToDZone(pt.x, pt.y);
@@ -875,9 +827,9 @@ export function TableStage({
 
   const handlePointerUp = () => {
     draggingCueRef.current = false;
+    orbitDraggingRef.current = false;
   };
 
-  // 先手开球实时预览分支（帮助玩家直觉理解选择与结果）
   const liveBreakPreview = useMemo(() => {
     if (!isBreakMode) return null;
     return resolveBreakBranch(dZone, powerPercent, tipX, tipY);
@@ -887,49 +839,103 @@ export function TableStage({
 
   return (
     <div className="flex w-full flex-col gap-3 select-none">
-      {/* 顶部模式与桌况状态栏 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2B857]/25 bg-[#0F1926]/90 px-4 py-2 text-xs">
+      {/* 顶部模式栏 + 3D 机位切换 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2B857]/25 bg-[#0F1926]/95 px-4 py-2 text-xs">
         <div className="flex items-center gap-2.5">
           <span className="rounded bg-[#E2B857]/15 px-2 py-0.5 font-bold text-[#E2B857]">
-            {pendingShot ? pendingShot.title : '卡牌对局舞台'}
+            {pendingShot ? pendingShot.title : '3D 卡牌对局舞台'}
           </span>
           <span className="text-slate-300">
             {pendingShot ? statusBanner : tableTagLabels.join(' · ') || '等待出牌演出'}
           </span>
         </div>
 
-        {isBreakMode && liveBreakPreview && (
-          <div className="flex items-center gap-2">
-            <span className="rounded border border-emerald-400/30 bg-emerald-950/60 px-2 py-0.5 text-emerald-300">
-              {D_ZONE_LABELS[dZone]}
-            </span>
-            <span
-              className="rounded px-2 py-0.5 font-bold text-slate-950"
-              style={{ backgroundColor: BREAK_BRANCH_TABLE[liveBreakPreview.branchId].accentColor }}
+        {/* 3D 机位一键切换器（快捷键 V） */}
+        <div className="flex items-center gap-1 rounded-md border border-slate-700/80 bg-[#080F18] p-0.5">
+          {(['cue_3d', 'broadcast_3d', 'top_3d'] as CameraMode3D[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setCameraMode(m)}
+              className={`rounded px-2 py-1 text-[11px] font-semibold transition ${
+                cameraMode === m
+                  ? 'bg-[#E2B857] text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
             >
-              预计分支：{liveBreakPreview.branchId} · {liveBreakPreview.branchTitle}
-            </span>
+              {CAMERA_MODE_LABELS[m]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 开球分支实时预览条 */}
+      {isBreakMode && liveBreakPreview && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-950/35 px-3.5 py-1.5 text-xs">
+          <span className="text-emerald-300">
+            当前白球区域：<strong>{D_ZONE_LABELS[dZone]}</strong>（同区效果一致）
+          </span>
+          <span
+            className="rounded px-2.5 py-0.5 font-bold text-slate-950"
+            style={{ backgroundColor: BREAK_BRANCH_TABLE[liveBreakPreview.branchId].accentColor }}
+          >
+            预计分支：{liveBreakPreview.branchId} · {liveBreakPreview.branchTitle}
+          </span>
+        </div>
+      )}
+
+      {/* 3D WebGL 球桌主视口 */}
+      <div
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className={`relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-[#E2B857]/35 bg-[#070D16] shadow-2xl ${
+          isPhysicsInteractive && !shotLocked
+            ? cameraMode === 'cue_3d' && !isBreakMode
+              ? 'cursor-ew-resize'
+              : 'cursor-crosshair'
+            : 'cursor-default'
+        }`}
+      >
+        <div ref={mountRef} className="h-full w-full" />
+
+        {/* 3D 跟杆模式操作轻提示 */}
+        {isPhysicsInteractive && !shotLocked && cameraMode === 'cue_3d' && !isBreakMode && (
+          <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-[#E2B857]/40 bg-[#0B131E]/85 px-4 py-1 text-xs text-[#E2B857] backdrop-blur">
+            3D 跟杆视角：按住左右拖动旋转瞄准（Shift / ← → 精调） · 按 <strong>空格</strong> 或点右下角 <strong>出杆</strong>
+          </div>
+        )}
+
+        {/* 过场状态横幅 */}
+        {overlayBanner && (
+          <div
+            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-lg border bg-[#0B131E]/90 px-5 py-2 text-sm font-bold text-white shadow-xl backdrop-blur"
+            style={{ borderColor: overlayBanner.accent }}
+          >
+            {overlayBanner.text}
+          </div>
+        )}
+
+        {/* 结算飘字 Toast */}
+        {toast && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center justify-center px-4 text-center">
+            <div
+              className="rounded-xl border border-white/15 bg-[#0B131E]/90 px-6 py-3 shadow-2xl backdrop-blur"
+              style={{ borderColor: toast.color }}
+            >
+              <div className="text-2xl font-black tracking-wide" style={{ color: toast.color }}>
+                {toast.title}
+              </div>
+              {toast.subtitle && (
+                <div className="mt-1 text-xs font-medium text-slate-200">{toast.subtitle}</div>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* 主球桌 Canvas */}
-      <div className="relative overflow-hidden rounded-xl border border-[#E2B857]/30 bg-[#070E17] shadow-2xl">
-        <canvas
-          ref={canvasRef}
-          width={TABLE_WIDTH}
-          height={TABLE_HEIGHT}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          className={`block h-auto w-full ${
-            isPhysicsInteractive && !shotLocked ? 'cursor-crosshair' : 'cursor-default'
-          }`}
-        />
-      </div>
-
-      {/* 底部击球控制栏（对齐 01_常规对抗.png：力度条 + 右下角 3×3 打点器 + 出杆按钮） */}
+      {/* 底部击球控制栏（力度条 + 九宫格打点器 + 出杆按钮） */}
       {isPhysicsInteractive && (
         <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3 md:grid-cols-[1fr_auto_auto]">
           {/* 力度控制 */}
@@ -1006,7 +1012,7 @@ export function TableStage({
             onClick={fireShot}
             className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-5 py-3 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {shotLocked ? '球体滚动中...' : '出杆 (点击球桌 / 空格)'}
+            {shotLocked ? '3D 球体滚动中...' : '出杆 (空格)'}
           </button>
         </div>
       )}
