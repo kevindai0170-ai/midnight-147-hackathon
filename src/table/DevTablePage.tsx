@@ -10,7 +10,7 @@ import type {
 } from '../shared/types';
 import { soundManager } from '../audio/soundManager';
 import { TableStage } from './TableStage';
-import type { BankShotCheckResult } from './physics/cardShots';
+import type { LiveTableRoutesReport } from './physics/cardShots';
 import { FIXED_SHOT_PRESETS } from './presets/shotPresets';
 
 interface LogEntry {
@@ -37,23 +37,16 @@ const PRESET_LIST: FixedShotPresetId[] = [
 const CARD_ANIM_TESTS: Array<{
   label: string;
   animType: TableAnimType;
+  routeKey?: 'direct' | 'long' | 'bank' | 'safety';
   popup: string;
-  subTextOverride?: string;
   crit?: boolean;
 }> = [
-  { label: '直球进袋', animType: 'pot_direct', popup: '-24' },
-  { label: '长台重炮', animType: 'pot_long', popup: '-58', crit: true },
-  { label: '一库翻袋（当前台面实打）', animType: 'pot_bank', popup: '-46', crit: true },
-  {
-    label: '一库翻袋（经典下库翻右上演示局）',
-    animType: 'pot_bank',
-    popup: '-46',
-    subTextOverride: 'demo_setup',
-    crit: true,
-  },
+  { label: '中近台直攻', animType: 'pot_direct', routeKey: 'direct', popup: '-12' },
+  { label: '远台强攻', animType: 'pot_long', routeKey: 'long', popup: '-20', crit: true },
+  { label: '一库翻袋', animType: 'pot_bank', routeKey: 'bank', popup: '-24', crit: true },
+  { label: '斯诺克防守', animType: 'defense_snooker', routeKey: 'safety', popup: '+10 护盾' },
   { label: '巧粉增益', animType: 'chalk_buff', popup: '+15 专注' },
-  { label: '斯诺克防守', animType: 'defense_snooker', popup: '+10 护盾' },
-  { label: '对手进攻', animType: 'enemy_attack', popup: '玩家 -16' },
+  { label: '对手顺势击球', animType: 'enemy_attack', popup: '玩家 -16' },
   { label: '塞尔比做斯诺克', animType: 'selby_snooker_defense', popup: '完全封锁' },
   { label: '三次失手必败', animType: 'forced_defeat_combo', popup: '-999 必败', crit: true },
 ];
@@ -108,13 +101,16 @@ export function DevTablePage() {
   const [playerHp, setPlayerHp] = useState(100);
   const [enemyHp, setEnemyHp] = useState(100);
   const [lastHpNote, setLastHpNote] = useState<string>('');
-  const [bankCheck, setBankCheck] = useState<BankShotCheckResult | null>(null);
+  const [tableRoutes, setTableRoutes] = useState<LiveTableRoutesReport | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
-  // 开球后进入卡牌对战模式：在 3D 球桌正中半透明浮现卡牌，出哪张牌桌面就只演示哪张牌的真实物理效果
+  // 按上一杆结束后的实际台面球型，实时计算每张卡牌是否符合真实物理线路（绝不重置为固定球型）
   const overlayCards = useMemo<CardView[] | undefined>(() => {
     if (!showCardsOverlay) return undefined;
-    const bankOk = Boolean(bankCheck?.playable);
+    const directOk = Boolean(tableRoutes?.direct.playable);
+    const bankOk = Boolean(tableRoutes?.bank.playable);
+    const longOk = Boolean(tableRoutes?.long.playable);
+    const safetyOk = Boolean(tableRoutes?.safety.playable);
     return [
       {
         instanceId: 'ov_direct',
@@ -123,10 +119,13 @@ export function DevTablePage() {
         cost: 1,
         ballType: 'red',
         tags: ['basic'],
-        plainDesc: '按当前台面真实物理直线击打红球入袋，扣除对手血量。',
+        plainDesc: directOk
+          ? `符合线路：${tableRoutes?.direct.summary ?? ''}，按当前球型真实出杆。`
+          : (tableRoutes?.direct.reason ?? '当前实际球型无中近台直攻线路。'),
         previewDamage: 12,
-        playable: true,
-        highlightGold: true,
+        playable: directOk,
+        disabledReason: '不符合中近台直攻线路',
+        highlightGold: directOk,
       },
       {
         instanceId: 'ov_bank',
@@ -136,11 +135,11 @@ export function DevTablePage() {
         ballType: 'red',
         tags: ['bank'],
         plainDesc: bankOk
-          ? `满足翻袋条件（${bankCheck?.solution?.summary ?? ''}），真实碰撞碰库翻进！`
-          : '需当前球型存在合法一库翻袋线路方可打出。',
+          ? `符合线路：${tableRoutes?.bank.solution?.summary ?? ''}，按当前球型碰库翻进！`
+          : '当前实际球型无一库翻袋线路。',
         previewDamage: 24,
         playable: bankOk,
-        disabledReason: '当前球型无一库翻袋线路',
+        disabledReason: '不符合一库翻袋线路',
         highlightGold: bankOk,
       },
       {
@@ -150,9 +149,13 @@ export function DevTablePage() {
         cost: 2,
         ballType: 'red',
         tags: ['long'],
-        plainDesc: '挑选远台红球强力真实击打入袋，爆发扣除对手血量。',
+        plainDesc: longOk
+          ? `符合线路：${tableRoutes?.long.summary ?? ''}，按当前球型远台实打！`
+          : (tableRoutes?.long.reason ?? '当前实际球型无远台进攻线路。'),
         previewDamage: 20,
-        playable: true,
+        playable: longOk,
+        disabledReason: '不符合远台进攻线路',
+        highlightGold: longOk && !directOk,
       },
       {
         instanceId: 'ov_defense',
@@ -161,12 +164,15 @@ export function DevTablePage() {
         cost: 1,
         ballType: 'defense',
         tags: ['snooker', 'defense'],
-        plainDesc: '轻薄切红球并令白球回撤防守，获得护盾保护。',
+        plainDesc: safetyOk
+          ? `符合线路：${tableRoutes?.safety.summary ?? ''}，获得护盾保护。`
+          : (tableRoutes?.safety.reason ?? '当前实际球型无安全防守线路。'),
         previewShield: 10,
-        playable: true,
+        playable: safetyOk,
+        disabledReason: '不符合安全防守线路',
       },
     ];
-  }, [bankCheck, showCardsOverlay]);
+  }, [showCardsOverlay, tableRoutes]);
 
   const pushLog = useCallback((tag: string, payload: unknown) => {
     const now = new Date();
@@ -224,15 +230,20 @@ export function DevTablePage() {
   };
 
   const triggerCardAnim = (item: (typeof CARD_ANIM_TESTS)[number]) => {
+    if (item.routeKey && tableRoutes && !tableRoutes[item.routeKey].playable) {
+      soundManager.playCardDenied();
+      setLastHpNote(tableRoutes[item.routeKey].reason);
+      return;
+    }
     setShowCardsOverlay(false);
     setPendingShot(undefined);
     setPhase(item.animType === 'selby_snooker_defense' ? 'SELBY_DEFENSE_ANIM' : 'BATTLE_CARD');
     setLastAnim({
       id: `anim_${Date.now()}`,
       animType: item.animType,
-      ballColor: 'red',
+      ballColor: tableRoutes?.targetColor ?? 'red',
       popupText: item.popup,
-      subText: item.subTextOverride ?? item.label,
+      subText: item.label,
       isCrit: item.crit,
       targetEscapePresetId: 'selby_escape_1',
     });
@@ -260,7 +271,7 @@ export function DevTablePage() {
       setLastAnim({
         id: `card_${card.cardId}_${Date.now()}`,
         animType,
-        ballColor: 'red',
+        ballColor: tableRoutes?.targetColor ?? 'red',
         popupText: card.previewDamage
           ? `-${card.previewDamage}`
           : card.previewShield
@@ -270,7 +281,7 @@ export function DevTablePage() {
         isCrit: (card.previewDamage ?? 0) >= 20,
       });
     },
-    [pushLog],
+    [pushLog, tableRoutes],
   );
 
   const handleShotComplete = useCallback(
@@ -467,15 +478,15 @@ export function DevTablePage() {
 
             <TableStage
               phase={phase}
-              redsLeft={15}
-              tableTagLabels={['卡牌对战模式 · 桌面仅按出牌演示效果']}
+              redsLeft={tableRoutes?.redsRemaining ?? 15}
+              tableTagLabels={['卡牌对战模式 · 严格按上一杆实际球型校验线路']}
               lastAnim={lastAnim}
               pendingShot={pendingShot}
               overlayCards={overlayCards}
               onPickOverlayCard={handlePickOverlayCard}
               onAnimComplete={handleAnimComplete}
               onShotComplete={handleShotComplete}
-              onBankCheckChange={setBankCheck}
+              onRoutesChange={setTableRoutes}
               showDZoneDebug={showDZoneDebug}
               resetNonce={resetNonce}
             />
@@ -545,37 +556,51 @@ export function DevTablePage() {
 
               <div className="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[#38BDF8]">
-                  2. 卡牌对战真实物理碰撞演示 & 塞尔比防守过场
+                  2. 按上一杆实际球型实时校验的卡牌线路（不切固定球型）
                 </span>
-                {bankCheck && (
-                  <span
-                    className={`text-[11px] ${
-                      bankCheck.playable ? 'text-emerald-300' : 'text-slate-400'
-                    }`}
-                  >
-                    一库翻袋前置校验：{bankCheck.playable ? `✓ ${bankCheck.solution?.summary}` : '✗ 当前台面无真实翻袋线路'}
+                {tableRoutes && (
+                  <span className="text-[11px] text-slate-300">
+                    余红 {tableRoutes.redsRemaining} ·{' '}
+                    <span className={tableRoutes.direct.playable ? 'text-emerald-300' : 'text-slate-500'}>
+                      直攻{tableRoutes.direct.playable ? '✓' : '✗'}
+                    </span>{' '}
+                    ·{' '}
+                    <span className={tableRoutes.long.playable ? 'text-emerald-300' : 'text-slate-500'}>
+                      远台{tableRoutes.long.playable ? '✓' : '✗'}
+                    </span>{' '}
+                    ·{' '}
+                    <span className={tableRoutes.bank.playable ? 'text-emerald-300' : 'text-slate-500'}>
+                      翻袋{tableRoutes.bank.playable ? '✓' : '✗'}
+                    </span>{' '}
+                    ·{' '}
+                    <span className={tableRoutes.safety.playable ? 'text-emerald-300' : 'text-slate-500'}>
+                      防守{tableRoutes.safety.playable ? '✓' : '✗'}
+                    </span>
                   </span>
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {CARD_ANIM_TESTS.map((item) => {
-                  const isLiveBankBtn =
-                    item.animType === 'pot_bank' && item.subTextOverride !== 'demo_setup';
-                  const liveBankBlocked = Boolean(isLiveBankBtn && bankCheck && !bankCheck.playable);
+                  const routeState =
+                    item.routeKey && tableRoutes ? tableRoutes[item.routeKey] : null;
+                  const blocked = Boolean(routeState && !routeState.playable);
+                  const matched = Boolean(routeState && routeState.playable);
                   return (
                     <button
                       key={`${item.animType}_${item.label}`}
                       type="button"
+                      title={routeState ? routeState.reason : item.label}
                       onClick={() => triggerCardAnim(item)}
                       className={`rounded border px-2.5 py-1.5 text-xs transition ${
-                        liveBankBlocked
+                        blocked
                           ? 'border-slate-800 bg-slate-900/50 text-slate-500 hover:border-rose-500/40'
-                          : isLiveBankBtn && bankCheck?.playable
+                          : matched
                             ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60'
                             : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-[#38BDF8] hover:text-[#38BDF8]'
                       }`}
                     >
                       {item.label}
+                      {routeState ? (matched ? ' ✓' : ' ✗') : ''}
                     </button>
                   );
                 })}

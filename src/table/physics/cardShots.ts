@@ -37,13 +37,75 @@ export interface BankShotCheckResult {
 
 export interface RealDirectShotSolution {
   targetBallId: string;
+  targetColor: BallColor;
   pocketId: PocketDef['id'];
+  pocketLabel: string;
   strikeAngle: number;
   powerPercent: number;
   cutAngleDeg: number;
+  cueToTargetDist: number;
+  totalDist: number;
+  summary: string;
+}
+
+export interface RealSafetyShotSolution {
+  targetBallId: string;
+  targetColor: BallColor;
+  strikeAngle: number;
+  powerPercent: number;
+  tipY: number;
+  viaCushion: boolean;
+  summary: string;
+}
+
+export interface LiveCardRouteCheck<TSolution> {
+  playable: boolean;
+  solution?: TSolution;
+  summary: string;
+  reason: string;
+}
+
+export interface LiveTableRoutesReport {
+  /** 当前按斯诺克规则应击打的目标球种（有红球打红球，清红后按黄→黑顺序） */
+  targetColor: BallColor;
+  redsRemaining: number;
+  direct: LiveCardRouteCheck<RealDirectShotSolution>;
+  long: LiveCardRouteCheck<RealDirectShotSolution>;
+  bank: BankShotCheckResult;
+  safety: LiveCardRouteCheck<RealSafetyShotSolution>;
 }
 
 const RAIL_RESTITUTION = 0.82;
+const COLOR_CLEARANCE_ORDER: Array<Exclude<BallColor, 'red'>> = [
+  'yellow',
+  'green',
+  'brown',
+  'blue',
+  'pink',
+  'black',
+];
+const BALL_ZH_LABEL: Record<BallColor, string> = {
+  red: '红球',
+  yellow: '黄球',
+  green: '绿球',
+  brown: '棕球',
+  blue: '蓝球',
+  pink: '粉球',
+  black: '黑球',
+};
+
+/** 按真实斯诺克规则判定当前实际台面的目标球种：只要还有红球则打红球，否则按黄→黑清彩 */
+export function getActiveTargetColor(balls: SimBall[]): BallColor {
+  if (balls.some((b) => b.color === 'red' && !b.potted)) {
+    return 'red';
+  }
+  for (const c of COLOR_CLEARANCE_ORDER) {
+    if (balls.some((b) => b.color === c && !b.potted)) {
+      return c;
+    }
+  }
+  return 'red';
+}
 const RAIL_LABELS: Record<RailSide, string> = {
   top: '上库',
   bottom: '下库',
@@ -333,13 +395,14 @@ export function checkBankShotPrecondition(
   };
 }
 
-/** 求解真实物理直接进袋线路（供直球进袋 / 长台 / 攻击卡牌复用真实弹性碰撞） */
+/** 求解真实物理直接进袋线路（支持按中近台直攻 / 远台强攻严格区分距离与切角条件） */
 export function findRealDirectShot(
   balls: SimBall[],
   targetColor: BallColor = 'red',
   preferredPower = 66,
   preferredPocketIds?: PocketDef['id'][],
   preferLong = false,
+  rangeFilter: 'any' | 'short_mid' | 'long' = 'any',
 ): RealDirectShotSolution | null {
   const cue = balls.find((b) => b.color === 'cue' && !b.potted);
   if (!cue) return null;
@@ -355,6 +418,8 @@ export function findRealDirectShot(
     pocket: PocketDef;
     strikeAngle: number;
     cutAngleDeg: number;
+    cueToTargetDist: number;
+    totalDist: number;
   }
   const list: DirectCand[] = [];
 
@@ -369,6 +434,15 @@ export function findRealDirectShot(
 
       const gx = target.x - ux * (BALL_RADIUS * 2);
       const gy = target.y - uy * (BALL_RADIUS * 2);
+      if (
+        gx < PLAY_AREA.left + BALL_RADIUS ||
+        gx > PLAY_AREA.right - BALL_RADIUS ||
+        gy < PLAY_AREA.top + BALL_RADIUS ||
+        gy > PLAY_AREA.bottom - BALL_RADIUS
+      ) {
+        continue;
+      }
+
       const cxRaw = gx - cue.x;
       const cyRaw = gy - cue.y;
       const cLen = Math.hypot(cxRaw, cyRaw);
@@ -377,37 +451,57 @@ export function findRealDirectShot(
       const cy = cyRaw / cLen;
 
       const cosTheta = cx * ux + cy * uy;
-      if (cosTheta < 0.45) continue;
+      const minCos = rangeFilter === 'short_mid' ? 0.56 : 0.45;
+      if (cosTheta < minCos) continue;
       const cutAngleDeg = (Math.acos(Math.min(1, Math.max(-1, cosTheta))) * 180) / Math.PI;
+
+      const totalDist = cLen + uLen;
+      if (rangeFilter === 'short_mid' && cLen > 375 && totalDist > 520) continue;
+      if (rangeFilter === 'long' && cLen < 250 && totalDist < 430) continue;
 
       const ex = new Set([cue.id, target.id]);
       if (!isSegmentClear(cue.x, cue.y, gx, gy, balls, ex)) continue;
       if (!isSegmentClear(target.x, target.y, pocket.x, pocket.y, balls, ex)) continue;
 
-      const totalDist = cLen + uLen;
       list.push({
         score: preferLong ? cutAngleDeg * 5 - totalDist * 0.14 : cutAngleDeg * 5 + totalDist * 0.1,
         targetBallId: target.id,
         pocket,
         strikeAngle: Math.atan2(cy, cx),
         cutAngleDeg,
+        cueToTargetDist: cLen,
+        totalDist,
       });
     }
   }
 
   list.sort((a, b) => a.score - b.score);
 
-  for (const c of list.slice(0, 8)) {
-    for (const dAng of [0, 0.004, -0.004]) {
-      const ang = c.strikeAngle + dAng;
-      if (simulateVerifyShot(balls, c.targetBallId, targetColor, ang, preferredPower, false, 1.15)) {
-        return {
-          targetBallId: c.targetBallId,
-          pocketId: c.pocket.id,
-          strikeAngle: ang,
-          powerPercent: preferredPower,
-          cutAngleDeg: Math.round(c.cutAngleDeg * 10) / 10,
-        };
+  const powerCandidates =
+    rangeFilter === 'long'
+      ? [preferredPower, 84, 72, 92]
+      : [preferredPower, 56, 68, 46];
+
+  for (const c of list.slice(0, 10)) {
+    for (const pwr of powerCandidates) {
+      for (const dAng of [0, 0.004, -0.004]) {
+        const ang = c.strikeAngle + dAng;
+        if (simulateVerifyShot(balls, c.targetBallId, targetColor, ang, pwr, false, 1.15)) {
+          const roundedAngle = Math.round(c.cutAngleDeg * 10) / 10;
+          const rangeTag = rangeFilter === 'long' ? '远台强攻' : '中近台直攻';
+          return {
+            targetBallId: c.targetBallId,
+            targetColor,
+            pocketId: c.pocket.id,
+            pocketLabel: POCKET_LABELS[c.pocket.id],
+            strikeAngle: ang,
+            powerPercent: pwr,
+            cutAngleDeg: roundedAngle,
+            cueToTargetDist: Math.round(c.cueToTargetDist),
+            totalDist: Math.round(c.totalDist),
+            summary: `${rangeTag}${POCKET_LABELS[c.pocket.id]}（切角 ${roundedAngle}°）`,
+          };
+        }
       }
     }
   }
@@ -417,12 +511,13 @@ export function findRealDirectShot(
 
 /**
  * 在当前真实台面上求解一杆斯诺克防守/薄切安全球（供防守卡牌直接在当前台面真实演示）：
- * 先合法碰到一颗无遮挡目标红球、无犯规，且尽量不进袋、让白球安全回撤。
+ * 1. 优先直接轻薄切无遮挡目标球，无犯规且尽量不进袋；
+ * 2. 若直线全被遮挡（被做斯诺克），自动校验真实一库解球轻碰线路（严格用 0.82 库边恢复系数）。
  */
 export function findRealSafetyShot(
   balls: SimBall[],
   targetColor: BallColor = 'red',
-): { targetBallId: string; strikeAngle: number; powerPercent: number; tipY: number } | null {
+): RealSafetyShotSolution | null {
   const cue = balls.find((b) => b.color === 'cue' && !b.potted);
   if (!cue) return null;
 
@@ -430,16 +525,45 @@ export function findRealSafetyShot(
     .filter((b) => b.color === targetColor && !b.potted)
     .sort((a, b) => Math.hypot(a.x - cue.x, a.y - cue.y) - Math.hypot(b.x - cue.x, b.y - cue.y));
 
+  const trySimSafety = (
+    strikeAngle: number,
+    pwr: number,
+    tipY: number,
+  ): { ok: boolean; potted: boolean } => {
+    const sim = new SnookerPhysicsWorld();
+    sim.loadBalls(
+      balls
+        .filter((b) => !b.potted)
+        .map((b) => ({
+          id: b.id,
+          color: b.color,
+          x: b.x,
+          y: b.y,
+          isTarget: b.color === targetColor,
+        })),
+      1.0,
+    );
+    sim.strike(strikeAngle, pwr, 0, tipY);
+    for (let f = 0; f < 240; f++) {
+      if (sim.step(16.6667)) break;
+    }
+    const out = sim.buildOutcome(targetColor);
+    return {
+      ok: !out.foul && out.firstHitBall === targetColor,
+      potted: out.targetPotted,
+    };
+  };
+
   for (const target of candidates.slice(0, 8)) {
     const dx = target.x - cue.x;
     const dy = target.y - cue.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < BALL_RADIUS * 2.5) continue;
+    if (dist < BALL_RADIUS * 2.2) continue;
     const baseAngle = Math.atan2(dy, dx);
-    // 尝试左右薄切偏移角，优先轻擦红球边缘把白球送离红球堆
     const perpX = -dy / dist;
     const perpY = dx / dist;
 
+    // 尝试左右薄切偏移角，优先轻擦目标球边缘让白球回撤安全区
     for (const side of [1, -1]) {
       const gx = target.x + perpX * side * (BALL_RADIUS * 1.35);
       const gy = target.y + perpY * side * (BALL_RADIUS * 1.35);
@@ -447,36 +571,157 @@ export function findRealSafetyShot(
 
       const strikeAngle = Math.atan2(gy - cue.y, gx - cue.x);
       for (const pwr of [38, 46, 30]) {
-        const sim = new SnookerPhysicsWorld();
-        sim.loadBalls(
-          balls
-            .filter((b) => !b.potted)
-            .map((b) => ({
-              id: b.id,
-              color: b.color,
-              x: b.x,
-              y: b.y,
-              isTarget: b.color === targetColor,
-            })),
-          1.0,
-        );
-        sim.strike(strikeAngle, pwr, 0, 0.5);
-        for (let f = 0; f < 220; f++) {
-          if (sim.step(16.6667)) break;
-        }
-        const out = sim.buildOutcome(targetColor);
-        if (!out.foul && out.firstHitBall === targetColor && !out.targetPotted) {
-          return { targetBallId: target.id, strikeAngle, powerPercent: pwr, tipY: 0.5 };
+        const res = trySimSafety(strikeAngle, pwr, 0.5);
+        if (res.ok && !res.potted) {
+          return {
+            targetBallId: target.id,
+            targetColor,
+            strikeAngle,
+            powerPercent: pwr,
+            tipY: 0.5,
+            viaCushion: false,
+            summary: `薄切${BALL_ZH_LABEL[targetColor]}安全回防`,
+          };
         }
       }
     }
 
-    // 兜底：若边缘全受阻，轻碰正中心做贴球安全球
+    // 兜底：若边缘受阻但直线可轻碰正中心做贴球安全球
     if (isSegmentClear(cue.x, cue.y, target.x, target.y, balls, new Set([cue.id, target.id]))) {
-      return { targetBallId: target.id, strikeAngle: baseAngle, powerPercent: 28, tipY: 0.6 };
+      const res = trySimSafety(baseAngle, 28, 0.6);
+      if (res.ok && !res.potted) {
+        return {
+          targetBallId: target.id,
+          targetColor,
+          strikeAngle: baseAngle,
+          powerPercent: 28,
+          tipY: 0.6,
+          viaCushion: false,
+          summary: `轻贴${BALL_ZH_LABEL[targetColor]}稳健防守`,
+        };
+      }
     }
   }
+
+  // 若所有直线都被斯诺克挡住：按 0.82 真实库边恢复系数尝试一库解球防守
+  const minX = PLAY_AREA.left + BALL_RADIUS;
+  const maxX = PLAY_AREA.right - BALL_RADIUS;
+  const minY = PLAY_AREA.top + BALL_RADIUS;
+  const maxY = PLAY_AREA.bottom - BALL_RADIUS;
+
+  for (const target of candidates.slice(0, 6)) {
+    const bouncePoints: Array<{ x: number; y: number; rail: RailSide }> = [];
+    const dyTop1 = cue.y - minY;
+    const dyTop2 = target.y - minY;
+    if (dyTop1 > 12 && dyTop2 > 12) {
+      const bx = (cue.x * dyTop2 + RAIL_RESTITUTION * dyTop1 * target.x) / (dyTop2 + RAIL_RESTITUTION * dyTop1);
+      bouncePoints.push({ x: bx, y: minY, rail: 'top' });
+    }
+    const dyBot1 = maxY - cue.y;
+    const dyBot2 = maxY - target.y;
+    if (dyBot1 > 12 && dyBot2 > 12) {
+      const bx = (cue.x * dyBot2 + RAIL_RESTITUTION * dyBot1 * target.x) / (dyBot2 + RAIL_RESTITUTION * dyBot1);
+      bouncePoints.push({ x: bx, y: maxY, rail: 'bottom' });
+    }
+    const dxL1 = cue.x - minX;
+    const dxL2 = target.x - minX;
+    if (dxL1 > 12 && dxL2 > 12) {
+      const by = (cue.y * dxL2 + RAIL_RESTITUTION * dxL1 * target.y) / (dxL2 + RAIL_RESTITUTION * dxL1);
+      bouncePoints.push({ x: minX, y: by, rail: 'left' });
+    }
+    const dxR1 = maxX - cue.x;
+    const dxR2 = maxX - target.x;
+    if (dxR1 > 12 && dxR2 > 12) {
+      const by = (cue.y * dxR2 + RAIL_RESTITUTION * dxR1 * target.y) / (dxR2 + RAIL_RESTITUTION * dxR1);
+      bouncePoints.push({ x: maxX, y: by, rail: 'right' });
+    }
+
+    for (const bp of bouncePoints) {
+      if (POCKETS.some((p) => Math.hypot(bp.x - p.x, bp.y - p.y) < p.radius * 1.4)) continue;
+      if (!isSegmentClear(cue.x, cue.y, bp.x, bp.y, balls, new Set([cue.id]))) continue;
+      if (!isSegmentClear(bp.x, bp.y, target.x, target.y, balls, new Set([cue.id, target.id]))) continue;
+      const ang = Math.atan2(bp.y - cue.y, bp.x - cue.x);
+      for (const pwr of [58, 72]) {
+        const res = trySimSafety(ang, pwr, 0);
+        if (res.ok) {
+          return {
+            targetBallId: target.id,
+            targetColor,
+            strikeAngle: ang,
+            powerPercent: pwr,
+            tipY: 0,
+            viaCushion: true,
+            summary: `借${RAIL_LABELS[bp.rail]}轻碰${BALL_ZH_LABEL[targetColor]}防守`,
+          };
+        }
+      }
+    }
+  }
+
   return null;
+}
+
+/**
+ * 基于上一杆结束后台面的**真实实际球型**，一次性完成全部卡牌线路的物理前置校验：
+ * - 稳健直攻（中近台直球进袋）
+ * - 远台强攻（长台直球进袋）
+ * - 一库翻袋（真实弹性碰库翻进）
+ * - 斯诺克防守（安全薄切或一库安全接触）
+ */
+export function analyzeTableRoutes(
+  balls: SimBall[],
+  explicitTargetColor?: BallColor,
+): LiveTableRoutesReport {
+  const targetColor = explicitTargetColor ?? getActiveTargetColor(balls);
+  const redsRemaining = balls.filter((b) => b.color === 'red' && !b.potted).length;
+  const targetLabel = BALL_ZH_LABEL[targetColor];
+
+  const directSol = findRealDirectShot(balls, targetColor, 60, undefined, false, 'short_mid');
+  const longSol = findRealDirectShot(balls, targetColor, 82, undefined, true, 'long');
+  const bankCheck = checkBankShotPrecondition(balls, targetColor);
+  const safetySol = findRealSafetyShot(balls, targetColor);
+
+  return {
+    targetColor,
+    redsRemaining,
+    direct: directSol
+      ? {
+          playable: true,
+          solution: directSol,
+          summary: directSol.summary,
+          reason: `满足中近台直攻条件：${directSol.summary}`,
+        }
+      : {
+          playable: false,
+          summary: '',
+          reason: `当前实际球型无中近台直攻${targetLabel}线路`,
+        },
+    long: longSol
+      ? {
+          playable: true,
+          solution: longSol,
+          summary: longSol.summary,
+          reason: `满足远台强攻条件：${longSol.summary}`,
+        }
+      : {
+          playable: false,
+          summary: '',
+          reason: `当前实际球型无远台强攻${targetLabel}线路`,
+        },
+    bank: bankCheck,
+    safety: safetySol
+      ? {
+          playable: true,
+          solution: safetySol,
+          summary: safetySol.summary,
+          reason: `满足防守条件：${safetySol.summary}`,
+        }
+      : {
+          playable: false,
+          summary: '',
+          reason: `当前实际球型无合法接触${targetLabel}的安全防守线路`,
+        },
+  };
 }
 
 /** 构造完整 6 色彩球在官方标准点位 + 指定白球与红球的真实斯诺克球型 */

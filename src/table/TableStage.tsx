@@ -25,10 +25,9 @@ import {
 import { SnookerPhysicsWorld, computeAimGuide } from './physics/engine';
 import {
   type BankShotCheckResult,
-  checkBankShotPrecondition,
-  createRealCardShotDemo,
-  findRealDirectShot,
-  findRealSafetyShot,
+  type LiveTableRoutesReport,
+  analyzeTableRoutes,
+  getActiveTargetColor,
 } from './physics/cardShots';
 import {
   OPPONENT_OPENING_BREAK_PLAN,
@@ -45,8 +44,10 @@ interface ExtendedTableStageProps extends TableStageProps {
   showDZoneDebug?: boolean;
   /** 强制重摆计数器 */
   resetNonce?: number;
-  /** 实时回调当前台面的一库翻袋物理前置条件校验结果（供卡牌出牌校验/高亮） */
+  /** 实时回调当前台面的一库翻袋物理前置条件校验结果（向下兼容） */
   onBankCheckChange?: (result: BankShotCheckResult) => void;
+  /** 实时回调上一杆结束后的实际台面全卡牌线路校验报告（直攻/远台/翻袋/防守） */
+  onRoutesChange?: (report: LiveTableRoutesReport) => void;
 }
 
 interface ActiveScriptAnim {
@@ -138,6 +139,7 @@ export function TableStage({
   showDZoneDebug = false,
   resetNonce = 0,
   onBankCheckChange,
+  onRoutesChange,
 }: ExtendedTableStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const scene3dRef = useRef<SnookerTable3D | null>(null);
@@ -212,10 +214,38 @@ export function TableStage({
     }, 2600);
   }, []);
 
-  const refreshBankCheck = useCallback(() => {
-    if (!onBankCheckChange) return;
-    onBankCheckChange(checkBankShotPrecondition(worldRef.current.balls, 'red'));
-  }, [onBankCheckChange]);
+  const refreshRoutes = useCallback(() => {
+    const world = worldRef.current;
+    // 若上一杆母球犯规落袋，仅按斯诺克规则将白球放回 D 区手中球位置，绝不重置其他球的实际位置
+    const cue = world.getCueBall();
+    if (cue && cue.potted) {
+      let rx = BAULK_X - D_RADIUS * 0.45;
+      let ry = D_CENTER_Y;
+      for (let tries = 0; tries < 8; tries++) {
+        const occupied = world.balls.some(
+          (b) =>
+            b.id !== cue.id &&
+            !b.potted &&
+            Math.hypot(b.x - rx, b.y - ry) < BALL_RADIUS * 2.15,
+        );
+        if (!occupied) break;
+        ry = D_CENTER_Y + (tries % 2 === 0 ? 1 : -1) * (Math.floor(tries / 2) + 1) * BALL_RADIUS * 2.2;
+        const clamped = clampToDZone(rx, ry);
+        rx = clamped.x;
+        ry = clamped.y;
+      }
+      cue.potted = false;
+      cue.x = rx;
+      cue.y = ry;
+      cue.vx = 0;
+      cue.vy = 0;
+    }
+
+    if (!onBankCheckChange && !onRoutesChange) return;
+    const report = analyzeTableRoutes(world.balls);
+    onRoutesChange?.(report);
+    onBankCheckChange?.(report.bank);
+  }, [onBankCheckChange, onRoutesChange]);
 
   const isPhysicsInteractive = Boolean(
     pendingShot &&
@@ -280,7 +310,7 @@ export function TableStage({
       setPowerPercent(72);
       setCameraMode('broadcast_3d');
       setStatusBanner('开球：仅需将白球放在 D上区 或 D下区，按空格自动开球后进入卡牌对战');
-      refreshBankCheck();
+      refreshRoutes();
       return;
     }
 
@@ -311,10 +341,10 @@ export function TableStage({
           setPowerPercent(preset.mode === 'selby_escape' ? 56 : 52);
           setStatusBanner(pendingShot.hintText || preset.hintText);
         }
-        refreshBankCheck();
+        refreshRoutes();
       }
     }
-  }, [pendingShot, refreshBankCheck, resetNonce]);
+  }, [pendingShot, refreshRoutes, resetNonce]);
 
   // 无物理请求且台面为空时初始化静态卡牌展示桌（已有台面球型时保持连续一致，不重置！）
   useEffect(() => {
@@ -345,8 +375,8 @@ export function TableStage({
       });
     }
     worldRef.current.loadBalls(specs, 1.1);
-    refreshBankCheck();
-  }, [pendingShot, redsLeft, refreshBankCheck]);
+    refreshRoutes();
+  }, [pendingShot, redsLeft, refreshRoutes]);
 
   // 接收卡牌演出与塞尔比防守动画指令（所有碰撞击球一律使用真实刚体物理引擎！）
   useEffect(() => {
@@ -459,7 +489,6 @@ export function TableStage({
       return;
     }
 
-    const ballColor: BallColor = lastAnim.ballColor ?? 'red';
     setCameraMode('broadcast_3d');
     if (lastAnim.animType === 'forced_defeat_combo') {
       setOverlayBanner({ text: '三次机会耗尽 · 对手发动必杀清台反扑！', accent: '#E11D48' });
@@ -490,34 +519,20 @@ export function TableStage({
       soundManager.playSfx('cue.backswing', 0.4);
     };
 
-    // 核心：一库翻袋卡牌 —— 严格执行真实物理碰撞前置条件校验与真实刚体弹性碰撞！
-    if (lastAnim.animType === 'pot_bank') {
-      const isExplicitDemo = lastAnim.subText === 'demo_setup';
-      if (isExplicitDemo) {
-        const demo = createRealCardShotDemo('pot_bank', ballColor);
-        if (demo) {
-          worldRef.current.loadBalls(demo.balls, 1.08);
-          const verify = checkBankShotPrecondition(worldRef.current.balls, ballColor);
-          queueCardPhysicsShot(
-            demo.strikeAngle,
-            demo.powerPercent,
-            demo.tipX,
-            demo.tipY,
-            verify.solution ? `一库翻袋 · ${verify.solution.summary}` : '一库翻袋',
-          );
-          return;
-        }
-      }
+    // 严格沿用上一杆结束后的当前实际台面球型，绝不重置为固定球型！
+    const activeTargetColor: BallColor = getActiveTargetColor(worldRef.current.balls);
+    const liveRoutes = analyzeTableRoutes(worldRef.current.balls, activeTargetColor);
 
-      // 优先在当前真实台面上校验一库翻袋物理前置条件（切角≤52° + 无遮挡 + 真实碰撞反弹进袋）
-      const check = checkBankShotPrecondition(worldRef.current.balls, ballColor);
-      if (!check.playable || !check.solution) {
-        showCornerNotice('当前球型不满足一库翻袋物理条件');
+    // 1. 一库翻袋卡牌：严格在当前实际球型上校验并击打
+    if (lastAnim.animType === 'pot_bank') {
+      if (!liveRoutes.bank.playable || !liveRoutes.bank.solution) {
+        showCornerNotice(liveRoutes.bank.reason);
+        refreshRoutes();
         onAnimComplete(lastAnim.id);
         return;
       }
 
-      const sol = check.solution;
+      const sol = liveRoutes.bank.solution;
       worldRef.current.pocketAssist = 1.08;
       for (const b of worldRef.current.balls) {
         b.isTarget = b.id === sol.targetBallId;
@@ -532,56 +547,95 @@ export function TableStage({
       return;
     }
 
-    // 防守 / 斯诺克卡牌：优先直接在当前台面上真实薄切红球演示安全防守
+    // 2. 防守 / 斯诺克卡牌：严格在当前实际球型上执行安全防守击打
     if (lastAnim.animType === 'defense_snooker' || lastAnim.animType === 'defense_safety') {
-      const liveSafety = findRealSafetyShot(worldRef.current.balls, ballColor);
-      if (liveSafety) {
-        worldRef.current.pocketAssist = 1.0;
-        for (const b of worldRef.current.balls) {
-          b.isTarget = b.id === liveSafety.targetBallId;
-        }
-        queueCardPhysicsShot(liveSafety.strikeAngle, liveSafety.powerPercent, 0, liveSafety.tipY);
+      if (!liveRoutes.safety.playable || !liveRoutes.safety.solution) {
+        showCornerNotice(liveRoutes.safety.reason);
+        refreshRoutes();
+        onAnimComplete(lastAnim.id);
         return;
       }
+
+      const sol = liveRoutes.safety.solution;
+      worldRef.current.pocketAssist = 1.0;
+      for (const b of worldRef.current.balls) {
+        b.isTarget = b.id === sol.targetBallId;
+      }
+      queueCardPhysicsShot(sol.strikeAngle, sol.powerPercent, 0, sol.tipY, sol.summary);
+      return;
     }
 
-    // 直攻 / 远台卡牌：优先直接在当前开球后的台面上真实物理进袋演示！
+    // 3. 远台强攻卡牌：严格要求当前实际球型满足远台进攻线路
+    if (lastAnim.animType === 'pot_long') {
+      if (!liveRoutes.long.playable || !liveRoutes.long.solution) {
+        showCornerNotice(liveRoutes.long.reason);
+        refreshRoutes();
+        onAnimComplete(lastAnim.id);
+        return;
+      }
+
+      const sol = liveRoutes.long.solution;
+      worldRef.current.pocketAssist = 1.15;
+      for (const b of worldRef.current.balls) {
+        b.isTarget = b.id === sol.targetBallId;
+      }
+      queueCardPhysicsShot(sol.strikeAngle, sol.powerPercent, 0, 0, sol.summary);
+      return;
+    }
+
+    // 4. 中近台直攻及其他进攻卡牌：严格按当前实际球型执行，不替换成固定球型
     if (
       lastAnim.animType === 'pot_direct' ||
-      lastAnim.animType === 'pot_long' ||
       lastAnim.animType === 'pot_light' ||
       lastAnim.animType === 'pot_thin' ||
       lastAnim.animType === 'pot_power' ||
       lastAnim.animType === 'pot_double'
     ) {
-      const isLong = lastAnim.animType === 'pot_long';
-      const liveDirect = findRealDirectShot(
-        worldRef.current.balls,
-        ballColor,
-        isLong ? 80 : 60,
-        undefined,
-        isLong,
-      );
-      if (liveDirect) {
-        worldRef.current.pocketAssist = 1.15;
+      const strictShortMid =
+        lastAnim.animType === 'pot_direct' || lastAnim.animType === 'pot_light';
+      const sol = strictShortMid
+        ? liveRoutes.direct.solution
+        : (liveRoutes.direct.solution ?? liveRoutes.long.solution);
+
+      if (!sol) {
+        showCornerNotice(
+          strictShortMid ? liveRoutes.direct.reason : '当前实际球型无合法直接进攻进袋线路',
+        );
+        refreshRoutes();
+        onAnimComplete(lastAnim.id);
+        return;
+      }
+
+      worldRef.current.pocketAssist = 1.15;
+      for (const b of worldRef.current.balls) {
+        b.isTarget = b.id === sol.targetBallId;
+      }
+      queueCardPhysicsShot(sol.strikeAngle, sol.powerPercent, 0, 0, sol.summary);
+      return;
+    }
+
+    // 5. 对手进攻 / 必杀清台：同样在当前实际台面择优击打，保持球型连续一致
+    if (lastAnim.animType === 'enemy_attack' || lastAnim.animType === 'forced_defeat_combo') {
+      const enemySol =
+        liveRoutes.direct.solution ??
+        liveRoutes.long.solution ??
+        liveRoutes.bank.solution ??
+        liveRoutes.safety.solution;
+
+      if (enemySol) {
+        worldRef.current.pocketAssist = 'rail' in enemySol ? 1.08 : 1.15;
         for (const b of worldRef.current.balls) {
-          b.isTarget = b.id === liveDirect.targetBallId;
+          b.isTarget = b.id === enemySol.targetBallId;
         }
-        queueCardPhysicsShot(liveDirect.strikeAngle, liveDirect.powerPercent, 0, 0);
+        const tipY = 'tipY' in enemySol ? enemySol.tipY : 0;
+        queueCardPhysicsShot(enemySol.strikeAngle, enemySol.powerPercent, 0, tipY);
         return;
       }
     }
 
-    // 兜底：若当前台面已无对应目标球，使用标准 6 彩球局演示卡牌真实物理效果
-    const demo = createRealCardShotDemo(lastAnim.animType, ballColor);
-    if (demo) {
-      worldRef.current.loadBalls(demo.balls, 1.15);
-      queueCardPhysicsShot(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
-      return;
-    }
-
+    refreshRoutes();
     onAnimComplete(lastAnim.id);
-  }, [lastAnim, onAnimComplete, showCornerNotice]);
+  }, [lastAnim, onAnimComplete, refreshRoutes, showCornerNotice]);
 
   // 快捷将白球放入 D上区 或 D下区（无需手动瞄准）
   const placeCueInZone = useCallback((zone: 'D_TOP' | 'D_BOT') => {
@@ -824,7 +878,7 @@ export function TableStage({
           const doneAnim = sim.animCmd;
           autoBreakSimRef.current = null;
           setOverlayBanner(null);
-          refreshBankCheck();
+          refreshRoutes();
           showCornerNotice('正常击球，球权转换');
 
           if (doneAnim) {
@@ -906,14 +960,14 @@ export function TableStage({
                 : cmd.popupText,
             );
           }
-          refreshBankCheck();
+          refreshRoutes();
           onAnimComplete(cmd.id);
         } else if (finished && activeRequestRef.current) {
           const req = activeRequestRef.current;
           const outcome = world.buildOutcome('red');
           // 斯诺克规则：仍有红球在台时，落袋的彩球立即复位至官方点位
           world.respotPottedColors();
-          refreshBankCheck();
+          refreshRoutes();
           const finalNorm = worldToNorm(outcome.cueBallFinalX, outcome.cueBallFinalY);
 
           const playerHpDelta = outcome.foul ? -outcome.foulPoints : 0;
@@ -1121,7 +1175,7 @@ export function TableStage({
           const doneId = anim.cmd.id;
           activeScriptRef.current = null;
           setOverlayBanner(null);
-          refreshBankCheck();
+          refreshRoutes();
           onAnimComplete(doneId);
         }
       }
@@ -1218,7 +1272,7 @@ export function TableStage({
     onAnimComplete,
     onShotComplete,
     powerPercent,
-    refreshBankCheck,
+    refreshRoutes,
     shotLocked,
     showCornerNotice,
     showDZoneDebug,
