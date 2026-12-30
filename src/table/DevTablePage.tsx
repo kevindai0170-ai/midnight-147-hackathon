@@ -1,5 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type {
+  BallColor,
+  CardView,
   FixedShotPresetId,
   GamePhase,
   PhysicsShotRequest,
@@ -76,7 +78,9 @@ export function DevTablePage() {
   });
   const [lastAnim, setLastAnim] = useState<TableAnimCommand | undefined>(undefined);
   const [showDZoneDebug, setShowDZoneDebug] = useState(true);
+  const [stageAutoFlow, setStageAutoFlow] = useState(true);
   const [selbyAutoChain, setSelbyAutoChain] = useState(true);
+  const [showCardsOverlay, setShowCardsOverlay] = useState(false);
   const [muted, setMuted] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
   const [playerHp, setPlayerHp] = useState(100);
@@ -85,6 +89,52 @@ export function DevTablePage() {
   const [bankCheck, setBankCheck] = useState<BankShotCheckResult | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
+  // 玩家打进上手机会球后，在 3D 球桌正中半透明浮现的三张可选卡牌（能看清背后球型）
+  const overlayCards = useMemo<CardView[] | undefined>(() => {
+    if (!showCardsOverlay) return undefined;
+    const bankOk = Boolean(bankCheck?.playable);
+    return [
+      {
+        instanceId: 'ov_direct',
+        cardId: 'push_red',
+        name: '稳健直攻',
+        cost: 1,
+        ballType: 'any',
+        tags: ['basic'],
+        plainDesc: '利用当前球型打出实打直球进袋，扣除对手血量。',
+        previewDamage: 12,
+        playable: true,
+        highlightGold: true,
+      },
+      {
+        instanceId: 'ov_bank',
+        cardId: 'cushion_bank_shot',
+        name: '一库翻袋',
+        cost: 2,
+        ballType: 'red',
+        tags: ['bank'],
+        plainDesc: bankOk
+          ? `满足翻袋条件（${bankCheck?.solution?.summary ?? ''}），真实弹性碰库翻进！`
+          : '需当前球型存在合法一库翻袋线路方可打出。',
+        previewDamage: 24,
+        playable: bankOk,
+        disabledReason: '当前球型无一库翻袋线路',
+        highlightGold: bankOk,
+      },
+      {
+        instanceId: 'ov_long',
+        cardId: 'long_snipe',
+        name: '远台强攻',
+        cost: 2,
+        ballType: 'red',
+        tags: ['long'],
+        plainDesc: '顺势长台强力击球进攻，爆发扣除对手血量。',
+        previewDamage: 20,
+        playable: true,
+      },
+    ];
+  }, [bankCheck, showCardsOverlay]);
+
   const pushLog = useCallback((tag: string, payload: unknown) => {
     const now = new Date();
     const time = now.toTimeString().slice(0, 8);
@@ -92,6 +142,7 @@ export function DevTablePage() {
   }, []);
 
   const loadBreakMode = () => {
+    setShowCardsOverlay(false);
     setLastAnim(undefined);
     setPhase('OPENING_BREAK');
     setPendingShot({
@@ -104,8 +155,34 @@ export function DevTablePage() {
     });
   };
 
+  /** 部分关卡：对手先手开球 → 开球后直接给玩家上手机会！ */
+  const startOpponentBreakFlow = () => {
+    setShowCardsOverlay(false);
+    setPendingShot(undefined);
+    setPhase('OPENING_SECOND_SHOT');
+    setLastAnim({
+      id: `opp_break_${Date.now()}`,
+      animType: 'opponent_break',
+    });
+  };
+
+  const enterPlayerOpportunity = useCallback((title: string) => {
+    setShowCardsOverlay(false);
+    setLastAnim(undefined);
+    setPhase('PLAYER_OPPORTUNITY_SHOT');
+    setPendingShot({
+      requestId: `dev_opp_shot_${Date.now()}`,
+      mode: 'player_opportunity',
+      stageIndex: 1,
+      title,
+      hintText: '打进红球直接弹出三张半透明卡牌（可看清背后球型）',
+      lockPowerAndSpin: false,
+    });
+  }, []);
+
   const loadPreset = (presetId: FixedShotPresetId) => {
     const preset = FIXED_SHOT_PRESETS[presetId];
+    setShowCardsOverlay(false);
     setLastAnim(undefined);
     if (preset.mode === 'second_aim_only') {
       setPhase('OPENING_SECOND_SHOT');
@@ -141,6 +218,41 @@ export function DevTablePage() {
     });
   };
 
+  const handleOpponentScoreTick = useCallback(
+    (points: number, ballColor: BallColor, breakTotal: number) => {
+      setPlayerHp((hp) => Math.max(0, hp - points));
+      setLastHpNote(`对手进 ${ballColor} +${points}（单杆 ${breakTotal}）：玩家 -${points} HP`);
+    },
+    [],
+  );
+
+  const handlePickOverlayCard = useCallback(
+    (card: CardView) => {
+      setShowCardsOverlay(false);
+      pushLog('onPickOverlayCard', { cardId: card.cardId, name: card.name });
+      const animType: TableAnimType =
+        card.cardId === 'cushion_bank_shot'
+          ? 'pot_bank'
+          : card.cardId === 'long_snipe'
+            ? 'pot_long'
+            : 'pot_direct';
+      const dmg = card.previewDamage ?? 12;
+      setEnemyHp((hp) => Math.max(0, hp - dmg));
+      setLastHpNote(`打出【${card.name}】：对手 -${dmg} HP`);
+      setPendingShot(undefined);
+      setPhase('BATTLE_CARD');
+      setLastAnim({
+        id: `card_${card.cardId}_${Date.now()}`,
+        animType,
+        ballColor: 'red',
+        popupText: `-${dmg}`,
+        subText: card.name,
+        isCrit: dmg >= 20,
+      });
+    },
+    [pushLog],
+  );
+
   const handleShotComplete = useCallback(
     (result: PhysicsShotResult) => {
       pushLog('onShotComplete', result);
@@ -156,6 +268,30 @@ export function DevTablePage() {
         setLastHpNote(`得分 +${result.pointsScored}：对手 ${result.enemyHpDelta} HP`);
       } else {
         setLastHpNote('正常击球，球权转换');
+      }
+
+      // 关内完整串联 ①：玩家先手开球后无进球 → 自动进入对手连续 7 组红彩围球演播！
+      if (stageAutoFlow && result.mode === 'break_free' && result.breakResult) {
+        setPendingShot(undefined);
+        setPhase('OPPONENT_BREAK_RUN');
+        setLastAnim({
+          id: `opp_run_${Date.now()}`,
+          animType: 'opponent_break_run',
+          breakZone: result.breakResult.dZone,
+        });
+        return;
+      }
+
+      // 关内完整串联 ②：玩家打进上手机会球 → 直接在屏幕中央弹出三张半透明卡牌！
+      if (
+        (result.mode === 'player_opportunity' || result.mode === 'second_aim_only') &&
+        result.potted &&
+        !result.foul
+      ) {
+        setPendingShot(undefined);
+        setPhase('BATTLE_CARD');
+        setShowCardsOverlay(true);
+        return;
       }
 
       // 如果开启了「塞尔比未进自动串联」，失手后自动接塞尔比做斯诺克防守演出 → 切到物理解球！
@@ -177,18 +313,28 @@ export function DevTablePage() {
         });
       }
     },
-    [pushLog, selbyAutoChain],
+    [pushLog, selbyAutoChain, stageAutoFlow],
   );
 
   const handleAnimComplete = useCallback(
     (animId: string) => {
       pushLog('onAnimComplete', { animId });
-      if (lastAnim?.id === animId && lastAnim.animType === 'selby_snooker_defense' && selbyAutoChain) {
+      if (lastAnim?.id !== animId) return;
+
+      if (lastAnim.animType === 'opponent_break_run') {
+        enterPlayerOpportunity('对手第 8 颗红球失误 · 轮到你上手击球');
+        return;
+      }
+      if (lastAnim.animType === 'opponent_break') {
+        enterPlayerOpportunity('对手开球留机会 · 轮到你上手击球');
+        return;
+      }
+      if (lastAnim.animType === 'selby_snooker_defense' && selbyAutoChain) {
         const escapeId = lastAnim.targetEscapePresetId ?? 'selby_escape_1';
         loadPreset(escapeId);
       }
     },
-    [lastAnim, pushLog, selbyAutoChain],
+    [enterPlayerOpportunity, lastAnim, pushLog, selbyAutoChain],
   );
 
   return (
@@ -219,11 +365,21 @@ export function DevTablePage() {
             <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
               <input
                 type="checkbox"
+                checked={stageAutoFlow}
+                onChange={(e) => setStageAutoFlow(e.target.checked)}
+                className="accent-[#E2B857]"
+              />
+              <span>开球自动连播对手7红失误→上手</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
+              <input
+                type="checkbox"
                 checked={selbyAutoChain}
                 onChange={(e) => setSelbyAutoChain(e.target.checked)}
                 className="accent-[#E2B857]"
               />
-              <span>塞尔比失手自动连播防守→解球</span>
+              <span>塞尔比失手连播防守→解球</span>
             </label>
 
             <button
@@ -299,10 +455,13 @@ export function DevTablePage() {
 
             <TableStage
               phase={phase}
-              redsLeft={6}
+              redsLeft={15}
               tableTagLabels={['近袋直球', '长台机会']}
               lastAnim={lastAnim}
               pendingShot={pendingShot}
+              overlayCards={overlayCards}
+              onPickOverlayCard={handlePickOverlayCard}
+              onOpponentScoreTick={handleOpponentScoreTick}
               onAnimComplete={handleAnimComplete}
               onShotComplete={handleShotComplete}
               onBankCheckChange={setBankCheck}
@@ -323,7 +482,29 @@ export function DevTablePage() {
                       : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
-                  先手开球 (D上区 / D下区)
+                  玩家先手开球 (D上/下 → 对手7红失误 → 上手)
+                </button>
+                <button
+                  type="button"
+                  onClick={startOpponentBreakFlow}
+                  className={`rounded px-2.5 py-1.5 text-xs font-semibold transition ${
+                    lastAnim?.animType === 'opponent_break'
+                      ? 'bg-[#38BDF8] text-slate-950'
+                      : 'bg-sky-950/70 text-sky-200 hover:bg-sky-900/70'
+                  }`}
+                >
+                  对手先手开球 (直接给玩家上手机会)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCardsOverlay((v) => !v)}
+                  className={`rounded px-2.5 py-1.5 text-xs font-semibold transition ${
+                    showCardsOverlay
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
+                  }`}
+                >
+                  {showCardsOverlay ? '隐藏半透明3卡牌' : '预览半透明3卡牌'}
                 </button>
                 {PRESET_LIST.map((id) => {
                   const p = FIXED_SHOT_PRESETS[id];
