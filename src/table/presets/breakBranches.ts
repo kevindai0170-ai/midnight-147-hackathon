@@ -278,6 +278,63 @@ export function getScriptedBreakPlan(dZone: DZoneRegion): ScriptedBreakPlan {
   return dZone === 'D_TOP' ? BREAK_PLAN_D_TOP : BREAK_PLAN_D_BOT;
 }
 
+/**
+ * 部分关卡：对手先手开球（满编 15 红开球，停稳后直接进入卡牌对战模式）
+ */
+export const OPPONENT_OPENING_BREAK_PLAN: ScriptedBreakPlan = {
+  zone: 'D_BOT',
+  impactNorm: { x: 0.766, y: 0.515 },
+  approachMs: 420,
+  trajectories: [
+    {
+      ballId: 'cue',
+      delayMs: 0,
+      durationMs: 1850,
+      waypoints: [{ x: 0.68, y: 0.94, railHit: true }],
+      end: { x: 0.44, y: 0.44 },
+    },
+    { ballId: 'red_1', delayMs: 0, durationMs: 700, end: { x: 0.735, y: 0.448 } },
+    { ballId: 'red_2', delayMs: 14, durationMs: 780, end: { x: 0.774, y: 0.412 } },
+    { ballId: 'red_3', delayMs: 18, durationMs: 760, end: { x: 0.756, y: 0.562 } },
+    { ballId: 'red_4', delayMs: 28, durationMs: 860, end: { x: 0.822, y: 0.405 } },
+    { ballId: 'red_5', delayMs: 24, durationMs: 830, end: { x: 0.790, y: 0.478 } },
+    { ballId: 'red_6', delayMs: 32, durationMs: 890, end: { x: 0.804, y: 0.602 } },
+    { ballId: 'red_7', delayMs: 36, durationMs: 930, end: { x: 0.848, y: 0.456 } },
+    { ballId: 'red_8', delayMs: 40, durationMs: 960, end: { x: 0.832, y: 0.548 } },
+    { ballId: 'red_9', delayMs: 46, durationMs: 1010, end: { x: 0.864, y: 0.495 } },
+    {
+      ballId: 'red_10',
+      delayMs: 25,
+      durationMs: 1650,
+      waypoints: [{ x: 0.74, y: 0.04, railHit: true }],
+      end: { x: 0.68, y: 0.26 },
+    },
+    { ballId: 'red_11', delayMs: 40, durationMs: 1280, end: { x: 0.825, y: 0.365 } },
+    { ballId: 'red_12', delayMs: 40, durationMs: 1320, end: { x: 0.815, y: 0.640 } },
+    {
+      ballId: 'red_13',
+      delayMs: 50,
+      durationMs: 1680,
+      waypoints: [{ x: 0.968, y: 0.37, railHit: true }],
+      end: { x: 0.880, y: 0.335 },
+    },
+    {
+      ballId: 'red_14',
+      delayMs: 55,
+      durationMs: 1650,
+      waypoints: [{ x: 0.972, y: 0.54, railHit: true }],
+      end: { x: 0.882, y: 0.555 },
+    },
+    {
+      ballId: 'red_15',
+      delayMs: 50,
+      durationMs: 1700,
+      waypoints: [{ x: 0.945, y: 0.82 }],
+      end: { x: 0.892, y: 0.700 },
+    },
+  ],
+};
+
 /** 生成标准 15 颗红球斯诺克满编开球摆球（15 红 + 6 彩 + 1 白 = 22 颗球） */
 export function createBreakRackBalls(cuePos?: { x: number; y: number }): InitialBallSpec[] {
   const balls: InitialBallSpec[] = [];

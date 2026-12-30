@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
 import type {
-  BallColor,
   CardView,
   FixedShotPresetId,
   GamePhase,
@@ -54,17 +53,40 @@ const CARD_ANIM_TESTS: Array<{
   },
   { label: '巧粉增益', animType: 'chalk_buff', popup: '+15 专注' },
   { label: '斯诺克防守', animType: 'defense_snooker', popup: '+10 护盾' },
+  { label: '对手进攻', animType: 'enemy_attack', popup: '玩家 -16' },
   { label: '塞尔比做斯诺克', animType: 'selby_snooker_defense', popup: '完全封锁' },
   { label: '三次失手必败', animType: 'forced_defeat_combo', popup: '-999 必败', crit: true },
 ];
 
+const CARD_SFX_AUDITION: Array<{
+  label: string;
+  tag: string;
+  play: () => void;
+}> = [
+  { label: '洗牌 · 弹指搓洗', tag: 'card.shuffle.riffle', play: () => soundManager.playCardShuffle('riffle') },
+  { label: '洗牌 · 手搓切洗', tag: 'card.shuffle.overhand', play: () => soundManager.playCardShuffle('overhand') },
+  { label: '切牌 · 分叠拍桌', tag: 'card.cut', play: () => soundManager.playCardCut() },
+  { label: '展牌 · 扇形弹出', tag: 'card.fan', play: () => soundManager.playCardFan() },
+  { label: '发牌 · 单张滑落', tag: 'card.deal', play: () => soundManager.playCardDeal() },
+  { label: '发牌 · 五连发演示', tag: 'card.deal ×5', play: () => soundManager.playCardDealBurst(5, 85) },
+  { label: '抽牌 · 抽牌上手', tag: 'card.draw', play: () => soundManager.playCardDraw() },
+  { label: '悬停 · 轻掠纸角', tag: 'card.hover', play: () => soundManager.playCardHover() },
+  { label: '选牌 · 拿起预选', tag: 'card.select', play: () => soundManager.playCardSelect() },
+  { label: '出牌 · 普通进攻', tag: 'card.play.normal', play: () => soundManager.playCardPlay('normal') },
+  { label: '出牌 · 重拍强攻', tag: 'card.play.heavy', play: () => soundManager.playCardPlay('heavy') },
+  { label: '出牌 · 防守压牌', tag: 'card.play.defense', play: () => soundManager.playCardPlay('defense') },
+  { label: '出牌 · 绝杀金卡', tag: 'card.play.gold', play: () => soundManager.playCardPlay('gold') },
+  { label: '弃牌 · 推入弃牌堆', tag: 'card.discard', play: () => soundManager.playCardDiscard() },
+  { label: '奖励 · 翻牌揭示', tag: 'card.reveal', play: () => soundManager.playCardReveal() },
+  { label: '拒止 · 不可出牌', tag: 'card.denied', play: () => soundManager.playCardDenied() },
+];
+
 /**
  * 成员 B 专属独立调试台（访问 /?dev=table）
- * 可在无需等待成员 A 任何代码的情况下，一键测试：
- * - 先手 D 区 3 分区开球（6 分支）
- * - 后手仅瞄准首杆（2 分支）
- * - 全部 12 套固定物理球型
- * - 塞尔比「未打进 → 白球固定停位 → 斯诺克防守演出 → 物理解球」完整串联！
+ * 流程：
+ * - 开球（玩家 D上/下区按空格自动开球，或对手先手开球）→ 直接进入卡牌对战模式；
+ * - 卡牌对战模式中，桌面只按照出的卡牌以真实刚体物理演示卡牌效果；
+ * - 独立调试全部 12 套固定物理球型（后手首杆 / 3 关递增收官 / 塞尔比超分防守与解球）。
  */
 export function DevTablePage() {
   const [phase, setPhase] = useState<GamePhase>('OPENING_BREAK');
@@ -72,13 +94,12 @@ export function DevTablePage() {
     requestId: 'dev_break_1',
     mode: 'break_free',
     stageIndex: 1,
-    title: '先手开球（仅选 D上区 / D下区 · 按空格自动开球）',
-    hintText: '将白球放在 D上区 或 D下区，按空格自动开球模拟全轨迹！',
+    title: '先手开球（选 D上区 / D下区 · 按空格自动开球 → 卡牌对战）',
+    hintText: '将白球放在 D上区 或 D下区，按空格自动开球后直接进入卡牌对战模式！',
     lockPowerAndSpin: false,
   });
   const [lastAnim, setLastAnim] = useState<TableAnimCommand | undefined>(undefined);
   const [showDZoneDebug, setShowDZoneDebug] = useState(true);
-  const [stageAutoFlow, setStageAutoFlow] = useState(true);
   const [selbyAutoChain, setSelbyAutoChain] = useState(true);
   const [showCardsOverlay, setShowCardsOverlay] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -90,7 +111,7 @@ export function DevTablePage() {
   const [bankCheck, setBankCheck] = useState<BankShotCheckResult | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
-  // 玩家打进上手机会球后，在 3D 球桌正中半透明浮现的三张可选卡牌（能看清背后球型）
+  // 开球后进入卡牌对战模式：在 3D 球桌正中半透明浮现卡牌，出哪张牌桌面就只演示哪张牌的真实物理效果
   const overlayCards = useMemo<CardView[] | undefined>(() => {
     if (!showCardsOverlay) return undefined;
     const bankOk = Boolean(bankCheck?.playable);
@@ -100,9 +121,9 @@ export function DevTablePage() {
         cardId: 'push_red',
         name: '稳健直攻',
         cost: 1,
-        ballType: 'any',
+        ballType: 'red',
         tags: ['basic'],
-        plainDesc: '利用当前球型打出实打直球进袋，扣除对手血量。',
+        plainDesc: '按当前台面真实物理直线击打红球入袋，扣除对手血量。',
         previewDamage: 12,
         playable: true,
         highlightGold: true,
@@ -115,7 +136,7 @@ export function DevTablePage() {
         ballType: 'red',
         tags: ['bank'],
         plainDesc: bankOk
-          ? `满足翻袋条件（${bankCheck?.solution?.summary ?? ''}），真实弹性碰库翻进！`
+          ? `满足翻袋条件（${bankCheck?.solution?.summary ?? ''}），真实碰撞碰库翻进！`
           : '需当前球型存在合法一库翻袋线路方可打出。',
         previewDamage: 24,
         playable: bankOk,
@@ -129,8 +150,19 @@ export function DevTablePage() {
         cost: 2,
         ballType: 'red',
         tags: ['long'],
-        plainDesc: '顺势长台强力击球进攻，爆发扣除对手血量。',
+        plainDesc: '挑选远台红球强力真实击打入袋，爆发扣除对手血量。',
         previewDamage: 20,
+        playable: true,
+      },
+      {
+        instanceId: 'ov_defense',
+        cardId: 'safety_baulk',
+        name: '斯诺克防守',
+        cost: 1,
+        ballType: 'defense',
+        tags: ['snooker', 'defense'],
+        plainDesc: '轻薄切红球并令白球回撤防守，获得护盾保护。',
+        previewShield: 10,
         playable: true,
       },
     ];
@@ -150,13 +182,13 @@ export function DevTablePage() {
       requestId: `dev_break_${Date.now()}`,
       mode: 'break_free',
       stageIndex: 1,
-      title: '先手开球（仅选 D上区 / D下区 · 按空格自动开球）',
-      hintText: '将白球放在 D上区 或 D下区，按空格自动开球模拟全轨迹！',
+      title: '先手开球（选 D上区 / D下区 · 按空格自动开球 → 卡牌对战）',
+      hintText: '将白球放在 D上区 或 D下区，按空格自动开球后直接进入卡牌对战模式！',
       lockPowerAndSpin: false,
     });
   };
 
-  /** 部分关卡：对手先手开球 → 开球后直接给玩家上手机会！ */
+  /** 对手先手开球 → 开球后直接进入卡牌对战模式 */
   const startOpponentBreakFlow = () => {
     setShowCardsOverlay(false);
     setPendingShot(undefined);
@@ -166,20 +198,6 @@ export function DevTablePage() {
       animType: 'opponent_break',
     });
   };
-
-  const enterPlayerOpportunity = useCallback((title: string) => {
-    setShowCardsOverlay(false);
-    setLastAnim(undefined);
-    setPhase('PLAYER_OPPORTUNITY_SHOT');
-    setPendingShot({
-      requestId: `dev_opp_shot_${Date.now()}`,
-      mode: 'player_opportunity',
-      stageIndex: 1,
-      title,
-      hintText: '打进红球直接弹出三张半透明卡牌（可看清背后球型）',
-      lockPowerAndSpin: false,
-    });
-  }, []);
 
   const loadPreset = (presetId: FixedShotPresetId) => {
     const preset = FIXED_SHOT_PRESETS[presetId];
@@ -206,6 +224,7 @@ export function DevTablePage() {
   };
 
   const triggerCardAnim = (item: (typeof CARD_ANIM_TESTS)[number]) => {
+    setShowCardsOverlay(false);
     setPendingShot(undefined);
     setPhase(item.animType === 'selby_snooker_defense' ? 'SELBY_DEFENSE_ANIM' : 'BATTLE_CARD');
     setLastAnim({
@@ -219,36 +238,36 @@ export function DevTablePage() {
     });
   };
 
-  const handleOpponentScoreTick = useCallback(
-    (points: number, ballColor: BallColor, breakTotal: number) => {
-      setPlayerHp((hp) => Math.max(0, hp - points));
-      setLastHpNote(`对手进 ${ballColor} +${points}（单杆 ${breakTotal}）：玩家 -${points} HP`);
-    },
-    [],
-  );
-
   const handlePickOverlayCard = useCallback(
     (card: CardView) => {
       setShowCardsOverlay(false);
       pushLog('onPickOverlayCard', { cardId: card.cardId, name: card.name });
-      const animType: TableAnimType =
-        card.cardId === 'cushion_bank_shot'
-          ? 'pot_bank'
-          : card.cardId === 'long_snipe'
-            ? 'pot_long'
-            : 'pot_direct';
-      const dmg = card.previewDamage ?? 12;
-      setEnemyHp((hp) => Math.max(0, hp - dmg));
-      setLastHpNote(`打出【${card.name}】：对手 -${dmg} HP`);
+
+      let animType: TableAnimType = 'pot_direct';
+      if (card.cardId === 'cushion_bank_shot') animType = 'pot_bank';
+      else if (card.cardId === 'long_snipe') animType = 'pot_long';
+      else if (card.cardId === 'safety_baulk') animType = 'defense_snooker';
+
+      if (card.previewDamage) {
+        setEnemyHp((hp) => Math.max(0, hp - card.previewDamage!));
+        setLastHpNote(`打出【${card.name}】：对手 -${card.previewDamage} HP`);
+      } else if (card.previewShield) {
+        setLastHpNote(`打出【${card.name}】：获得 +${card.previewShield} 护盾`);
+      }
+
       setPendingShot(undefined);
       setPhase('BATTLE_CARD');
       setLastAnim({
         id: `card_${card.cardId}_${Date.now()}`,
         animType,
         ballColor: 'red',
-        popupText: `-${dmg}`,
+        popupText: card.previewDamage
+          ? `-${card.previewDamage}`
+          : card.previewShield
+            ? `+${card.previewShield} 护盾`
+            : undefined,
         subText: card.name,
-        isCrit: dmg >= 20,
+        isCrit: (card.previewDamage ?? 0) >= 20,
       });
     },
     [pushLog],
@@ -271,31 +290,15 @@ export function DevTablePage() {
         setLastHpNote('正常击球，球权转换');
       }
 
-      // 关内完整串联 ①：玩家先手开球后无进球 → 自动进入对手连续 7 组红彩围球演播！
-      if (stageAutoFlow && result.mode === 'break_free' && result.breakResult) {
-        setPendingShot(undefined);
-        setPhase('OPPONENT_BREAK_RUN');
-        setLastAnim({
-          id: `opp_run_${Date.now()}`,
-          animType: 'opponent_break_run',
-          breakZone: result.breakResult.dZone,
-        });
-        return;
-      }
-
-      // 关内完整串联 ②：玩家打进上手机会球 → 直接在屏幕中央弹出三张半透明卡牌！
-      if (
-        (result.mode === 'player_opportunity' || result.mode === 'second_aim_only') &&
-        result.potted &&
-        !result.foul
-      ) {
+      // 开球后直接进入卡牌对战模式（桌面只按出的卡牌演示效果，不再播对手多组围球）
+      if (result.mode === 'break_free' || result.mode === 'second_aim_only') {
         setPendingShot(undefined);
         setPhase('BATTLE_CARD');
         setShowCardsOverlay(true);
         return;
       }
 
-      // 如果开启了「塞尔比未进自动串联」，失手后自动接塞尔比做斯诺克防守演出 → 切到物理解球！
+      // 塞尔比超分斩杀杆未进 → 白球固定停位 + 塞尔比做斯诺克防守演出 → 切到物理解球
       if (
         selbyAutoChain &&
         result.mode === 'finisher_shot' &&
@@ -314,7 +317,7 @@ export function DevTablePage() {
         });
       }
     },
-    [pushLog, selbyAutoChain, stageAutoFlow],
+    [pushLog, selbyAutoChain],
   );
 
   const handleAnimComplete = useCallback(
@@ -322,20 +325,25 @@ export function DevTablePage() {
       pushLog('onAnimComplete', { animId });
       if (lastAnim?.id !== animId) return;
 
-      if (lastAnim.animType === 'opponent_break_run') {
-        enterPlayerOpportunity('对手第 8 颗红球失误 · 轮到你上手击球');
-        return;
-      }
+      // 对手先手开球后直接进入卡牌对战模式
       if (lastAnim.animType === 'opponent_break') {
-        enterPlayerOpportunity('对手开球留机会 · 轮到你上手击球');
+        setPhase('BATTLE_CARD');
+        setShowCardsOverlay(true);
         return;
       }
+
       if (lastAnim.animType === 'selby_snooker_defense' && selbyAutoChain) {
         const escapeId = lastAnim.targetEscapePresetId ?? 'selby_escape_1';
         loadPreset(escapeId);
+        return;
+      }
+
+      // 卡牌对战模式中：一张卡牌演示完毕后，继续展示卡牌供连续出牌演示
+      if (phase === 'BATTLE_CARD') {
+        setShowCardsOverlay(true);
       }
     },
-    [enterPlayerOpportunity, lastAnim, pushLog, selbyAutoChain],
+    [lastAnim, phase, pushLog, selbyAutoChain],
   );
 
   return (
@@ -348,7 +356,7 @@ export function DevTablePage() {
               Midnight 147 · Member B 3D-POOL WebGL Workbench (`/?dev=table`)
             </p>
             <h1 className="text-xl font-bold text-white">
-              成员 B 3D-POOL 真实物理球桌与 12 套固定球型调试台（Three.js）
+              成员 B 3D-POOL 真实物理球桌与卡牌演示调试台（Three.js）
             </h1>
           </div>
 
@@ -361,16 +369,6 @@ export function DevTablePage() {
                 className="accent-[#E2B857]"
               />
               <span>显示 D 上/下区核对条</span>
-            </label>
-
-            <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
-              <input
-                type="checkbox"
-                checked={stageAutoFlow}
-                onChange={(e) => setStageAutoFlow(e.target.checked)}
-                className="accent-[#E2B857]"
-              />
-              <span>开球自动连播对手7红失误→上手</span>
             </label>
 
             <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
@@ -470,12 +468,11 @@ export function DevTablePage() {
             <TableStage
               phase={phase}
               redsLeft={15}
-              tableTagLabels={['近袋直球', '长台机会']}
+              tableTagLabels={['卡牌对战模式 · 桌面仅按出牌演示效果']}
               lastAnim={lastAnim}
               pendingShot={pendingShot}
               overlayCards={overlayCards}
               onPickOverlayCard={handlePickOverlayCard}
-              onOpponentScoreTick={handleOpponentScoreTick}
               onAnimComplete={handleAnimComplete}
               onShotComplete={handleShotComplete}
               onBankCheckChange={setBankCheck}
@@ -496,7 +493,7 @@ export function DevTablePage() {
                       : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
-                  玩家先手开球 (D上/下 → 对手7红失误 → 上手)
+                  玩家先手开球 (D上/下 → 卡牌对战)
                 </button>
                 <button
                   type="button"
@@ -507,18 +504,22 @@ export function DevTablePage() {
                       : 'bg-sky-950/70 text-sky-200 hover:bg-sky-900/70'
                   }`}
                 >
-                  对手先手开球 (直接给玩家上手机会)
+                  对手先手开球 (→ 卡牌对战)
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowCardsOverlay((v) => !v)}
+                  onClick={() => {
+                    setPendingShot(undefined);
+                    setPhase('BATTLE_CARD');
+                    setShowCardsOverlay((v) => !v);
+                  }}
                   className={`rounded px-2.5 py-1.5 text-xs font-semibold transition ${
                     showCardsOverlay
                       ? 'bg-emerald-400 text-slate-950'
                       : 'bg-emerald-950/70 text-emerald-200 hover:bg-emerald-900/70'
                   }`}
                 >
-                  {showCardsOverlay ? '隐藏半透明3卡牌' : '预览半透明3卡牌'}
+                  {showCardsOverlay ? '收起卡牌浮层' : '展开卡牌对战浮层'}
                 </button>
                 {PRESET_LIST.map((id) => {
                   const p = FIXED_SHOT_PRESETS[id];
@@ -544,7 +545,7 @@ export function DevTablePage() {
 
               <div className="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-bold text-[#38BDF8]">
-                  2. 卡牌对战真实物理碰撞演出 & 塞尔比防守过场
+                  2. 卡牌对战真实物理碰撞演示 & 塞尔比防守过场
                 </span>
                 {bankCheck && (
                   <span
@@ -579,6 +580,31 @@ export function DevTablePage() {
                   );
                 })}
               </div>
+              <div className="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-amber-300">
+                  3. 卡牌专属音效包试听台（22_card · 15 事件 / 36 实录 WAV）
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  重复点击同一按钮自动轮换变体不连重
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {CARD_SFX_AUDITION.map((sfx) => (
+                  <button
+                    key={sfx.tag}
+                    type="button"
+                    title={sfx.tag}
+                    onClick={() => {
+                      soundManager.unlockAndStartAmbience();
+                      sfx.play();
+                      pushLog('cardSfxAudition', { event: sfx.tag, label: sfx.label });
+                    }}
+                    className="rounded border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-xs text-amber-100 transition hover:border-amber-400 hover:bg-amber-900/40"
+                  >
+                    {sfx.label}
+                  </button>
+                ))}
+              </div>
             </section>
           </div>
 
@@ -600,7 +626,7 @@ export function DevTablePage() {
             <div className="flex max-h-[640px] flex-1 flex-col gap-2 overflow-y-auto pr-1 font-mono text-[11px]">
               {logs.length === 0 ? (
                 <div className="rounded border border-dashed border-slate-700 p-4 text-center text-slate-500">
-                  打出一杆后，这里会实时打印传给成员 A 的 PhysicsShotResult / onAnimComplete 契约对象。
+                  开球或打出卡牌后，这里会实时打印传给成员 A 的 PhysicsShotResult / onAnimComplete 契约对象。
                 </div>
               ) : (
                 logs.map((entry, idx) => (

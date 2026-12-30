@@ -9,7 +9,6 @@ import type {
 } from '../shared/types';
 import { soundManager } from '../audio/soundManager';
 import {
-  BALL_PALETTE,
   BALL_RADIUS,
   BAULK_X,
   D_CENTER_Y,
@@ -29,18 +28,15 @@ import {
   checkBankShotPrecondition,
   createRealCardShotDemo,
   findRealDirectShot,
+  findRealSafetyShot,
 } from './physics/cardShots';
 import {
-  type SolvedOpponentShot,
-  solveRealOpponentShot,
-} from './physics/opponentSolver';
-import {
+  OPPONENT_OPENING_BREAK_PLAN,
   type ScriptedBreakPlan,
   createBreakRackBalls,
   getScriptedBreakPlan,
   resolveBreakBranch,
 } from './presets/breakBranches';
-import { OPPONENT_OPENING_BREAK_PLAN } from './presets/opponentRun';
 import { FIXED_SHOT_PRESETS, createBallsFromPreset } from './presets/shotPresets';
 import { type CameraMode3D, SnookerTable3D } from './render3d/SnookerTable3D';
 
@@ -100,46 +96,20 @@ interface AutoBreakSimState {
   impactFired: boolean;
 }
 
-type OpponentCuePhase = 'enter' | 'feather' | 'strike_roll' | 'pause';
-
-/**
- * 100% 真实刚体物理对手围球状态（遵守动量定理与能量守恒，零伪加速插值！）
- */
-interface OpponentRunState {
+/** 卡牌效果演示前的短促 3D 架杆蓄力状态（260ms 利落展示出杆方向与动作，随后交由真实刚体物理碰撞） */
+interface CardCuePrepState {
   cmd: TableAnimCommand;
-  phase: OpponentCuePhase;
-  phaseElapsedMs: number;
-  ballOn: 'red' | 'any_color';
-  redsPotted: number;
-  targetRedLimit: number;
-  currentShot: SolvedOpponentShot | null;
   cueAnchor: { x: number; y: number };
-  breakTotal: number;
-  finishAfterPause: boolean;
+  strikeAngle: number;
+  powerPercent: number;
+  tipX: number;
+  tipY: number;
+  elapsedMs: number;
+  durationMs: number;
+  noticeText?: string;
 }
 
-/** 职业斯诺克运杆（Feathering）曲线：2 次优雅前后试杆 → 蓄力后拉微停 → 准备出杆 */
-function computeFeatherPullback(u: number): number {
-  if (u < 0.30) {
-    // 第一次试杆前推后拉
-    return 0.14 + Math.sin((u / 0.30) * Math.PI) * 0.36;
-  }
-  if (u < 0.62) {
-    // 第二次试杆节奏更稳
-    return 0.12 + Math.sin(((u - 0.30) / 0.32) * Math.PI) * 0.42;
-  }
-  if (u < 0.88) {
-    // 最后一杆蓄力长拉
-    const t = (u - 0.62) / 0.26;
-    return 0.12 + (1 - Math.pow(1 - t, 2)) * 0.64;
-  }
-  // 顶点极短蓄力停顿（职业选手出杆前的标志停顿）
-  return 0.76;
-}
-
-const OPP_ENTER_MS = 340;   // 收杆后再出杆的架杆滑入时长
-const OPP_FEATHER_MS = 960; // 完整运杆展示时长
-const OPP_PAUSE_MS = 650;   // 进球/停球后的清晰停顿时长
+const CARD_CUE_PREP_MS = 280;
 
 const CAMERA_MODE_LABELS: Record<CameraMode3D, string> = {
   cue_3d: '3D 跟杆瞄准',
@@ -163,7 +133,6 @@ export function TableStage({
   pendingShot,
   overlayCards,
   onPickOverlayCard,
-  onOpponentScoreTick,
   onAnimComplete,
   onShotComplete,
   showDZoneDebug = false,
@@ -189,11 +158,10 @@ export function TableStage({
   const lastPointerXRef = useRef(0);
   const shakeRef = useRef(0);
   const activeScriptRef = useRef<ActiveScriptAnim | null>(null);
-  const pendingCardAnimRef = useRef<{ cmd: TableAnimCommand } | null>(null);
+  const cardCuePrepRef = useRef<CardCuePrepState | null>(null);
+  const pendingCardAnimRef = useRef<{ cmd: TableAnimCommand; strikeElapsedMs: number; cueAnchor: { x: number; y: number }; strikeAngle: number } | null>(null);
   const cueGlideRef = useRef<CueGlideAnim | null>(null);
   const autoBreakSimRef = useRef<AutoBreakSimState | null>(null);
-  const opponentRunRef = useRef<OpponentRunState | null>(null);
-  const [isOpponentRunning, setIsOpponentRunning] = useState(false);
   const handledAnimIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<PhysicsShotRequest | null>(null);
   const strikeMetaRef = useRef<{
@@ -248,7 +216,6 @@ export function TableStage({
       !(overlayCards && overlayCards.length > 0) &&
       (phase === 'OPENING_BREAK' ||
         phase === 'OPENING_SECOND_SHOT' ||
-        phase === 'PLAYER_OPPORTUNITY_SHOT' ||
         phase === 'FINISHER_SHOT' ||
         phase === 'SELBY_ESCAPE_SHOT'),
   );
@@ -285,11 +252,10 @@ export function TableStage({
 
     activeRequestRef.current = pendingShot;
     activeScriptRef.current = null;
+    cardCuePrepRef.current = null;
     pendingCardAnimRef.current = null;
     cueGlideRef.current = null;
     autoBreakSimRef.current = null;
-    opponentRunRef.current = null;
-    setIsOpponentRunning(false);
     setOverlayBanner(null);
     setCornerNotice(null);
     setShotLocked(false);
@@ -307,35 +273,7 @@ export function TableStage({
       }
       setPowerPercent(72);
       setCameraMode('broadcast_3d');
-      setStatusBanner('开球：仅需将白球放在 D上区 或 D下区，按空格即可自动开球');
-      refreshBankCheck();
-      return;
-    }
-
-    // 承接当前真实台面（绝不重置球型！）：对手失误或对手开球后留给玩家的上手机会
-    if (pendingShot.mode === 'player_opportunity') {
-      worldRef.current.pocketAssist = 1.25;
-      for (const b of worldRef.current.balls) {
-        b.isTarget = b.color === 'red' && !b.potted;
-      }
-      const cue = worldRef.current.getCueBall();
-      const reds = worldRef.current.balls.filter((b) => b.color === 'red' && !b.potted);
-      if (cue && reds.length > 0) {
-        // 自动朝向距离白球最近的一颗可进攻红球，方便玩家微调
-        let nearest = reds[0];
-        let bestDist = Infinity;
-        for (const r of reds) {
-          const d = Math.hypot(r.x - cue.x, r.y - cue.y);
-          if (d < bestDist) {
-            bestDist = d;
-            nearest = r;
-          }
-        }
-        aimAngleRef.current = Math.atan2(nearest.y - cue.y, nearest.x - cue.x);
-      }
-      setPowerPercent(54);
-      setCameraMode('cue_3d');
-      setStatusBanner(pendingShot.hintText || '轮到你上手击球：打进红球即弹出三张半透明卡牌');
+      setStatusBanner('开球：仅需将白球放在 D上区 或 D下区，按空格自动开球后进入卡牌对战');
       refreshBankCheck();
       return;
     }
@@ -377,6 +315,7 @@ export function TableStage({
     if (
       pendingShot ||
       activeScriptRef.current ||
+      cardCuePrepRef.current ||
       pendingCardAnimRef.current ||
       worldRef.current.balls.length > 0
     ) {
@@ -514,52 +453,6 @@ export function TableStage({
       return;
     }
 
-    // 玩家开球无进球后：对手在当前台面以 100% 真实物理引擎连续打进约 7 组「红 → 彩」，随后失误留机会！
-    if (lastAnim.animType === 'opponent_break_run') {
-      const zone = lastAnim.breakZone ?? dZone;
-      // 若当前台面尚无 15 红（例如调试台单点），自动补齐对应开球后的 15 红球型
-      if (worldRef.current.balls.filter((b) => b.color === 'red' && !b.potted).length < 10) {
-        const breakPlan = getScriptedBreakPlan(zone);
-        const rack = createBreakRackBalls();
-        worldRef.current.loadBalls(rack, 1.18);
-        for (const tr of breakPlan.trajectories) {
-          const b = worldRef.current.balls.find((item) => item.id === tr.ballId);
-          if (b) {
-            const endW = normToWorld(tr.end.x, tr.end.y);
-            b.x = endW.x;
-            b.y = endW.y;
-          }
-        }
-      }
-
-      worldRef.current.pocketAssist = 1.18;
-      const cue = worldRef.current.getCueBall();
-      const firstSolved = solveRealOpponentShot(worldRef.current.balls, 'red', false, 1.18);
-
-      if (!firstSolved) {
-        showCornerNotice('正常击球，球权转换');
-        onAnimComplete(lastAnim.id);
-        return;
-      }
-
-      setCameraMode('broadcast_3d');
-      setIsOpponentRunning(true);
-      setOverlayBanner({ text: '对手连续围球得分中', accent: '#E2B857' });
-      opponentRunRef.current = {
-        cmd: lastAnim,
-        phase: 'enter',
-        phaseElapsedMs: 0,
-        ballOn: 'red',
-        redsPotted: 0,
-        targetRedLimit: 7,
-        currentShot: firstSolved,
-        cueAnchor: cue ? { x: cue.x, y: cue.y } : normToWorld(0.785, 0.775),
-        breakTotal: 0,
-        finishAfterPause: false,
-      };
-      return;
-    }
-
     const ballColor: BallColor = lastAnim.ballColor ?? 'red';
     setCameraMode('broadcast_3d');
     if (lastAnim.animType === 'forced_defeat_combo') {
@@ -567,6 +460,29 @@ export function TableStage({
     } else {
       setOverlayBanner(null);
     }
+
+    const queueCardPhysicsShot = (
+      strikeAngle: number,
+      pwr: number,
+      tx: number,
+      ty: number,
+      noticeText?: string,
+    ) => {
+      const cue = worldRef.current.getCueBall();
+      aimAngleRef.current = strikeAngle;
+      cardCuePrepRef.current = {
+        cmd: lastAnim,
+        cueAnchor: cue ? { x: cue.x, y: cue.y } : normToWorld(0.5, 0.5),
+        strikeAngle,
+        powerPercent: pwr,
+        tipX: tx,
+        tipY: ty,
+        elapsedMs: 0,
+        durationMs: CARD_CUE_PREP_MS,
+        noticeText,
+      };
+      soundManager.playSfx('cue.backswing', 0.4);
+    };
 
     // 核心：一库翻袋卡牌 —— 严格执行真实物理碰撞前置条件校验与真实刚体弹性碰撞！
     if (lastAnim.animType === 'pot_bank') {
@@ -576,14 +492,11 @@ export function TableStage({
         if (demo) {
           worldRef.current.loadBalls(demo.balls, 1.08);
           const verify = checkBankShotPrecondition(worldRef.current.balls, ballColor);
-          const cue = worldRef.current.getCueBall();
-          aimAngleRef.current = demo.strikeAngle;
-          pendingCardAnimRef.current = { cmd: lastAnim };
-          scene3dRef.current?.triggerStrikeImpulse();
-          soundManager.playSfx('cue.strike.medium', demo.powerPercent / 100);
-          if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
-          worldRef.current.strike(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
-          showCornerNotice(
+          queueCardPhysicsShot(
+            demo.strikeAngle,
+            demo.powerPercent,
+            demo.tipX,
+            demo.tipY,
             verify.solution ? `一库翻袋 · ${verify.solution.summary}` : '一库翻袋',
           );
           return;
@@ -599,54 +512,65 @@ export function TableStage({
       }
 
       const sol = check.solution;
-      const cue = worldRef.current.getCueBall();
       worldRef.current.pocketAssist = 1.08;
       for (const b of worldRef.current.balls) {
         b.isTarget = b.id === sol.targetBallId;
       }
-      aimAngleRef.current = sol.strikeAngle;
-      pendingCardAnimRef.current = { cmd: lastAnim };
-      scene3dRef.current?.triggerStrikeImpulse();
-      soundManager.playSfx('cue.strike.medium', sol.powerPercent / 100);
-      if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
-      worldRef.current.strike(sol.strikeAngle, sol.powerPercent, 0, 0);
-      showCornerNotice(`一库翻袋 · ${sol.summary}`);
+      queueCardPhysicsShot(
+        sol.strikeAngle,
+        sol.powerPercent,
+        0,
+        0,
+        `一库翻袋 · ${sol.summary}`,
+      );
       return;
     }
 
-    // 其余卡牌击球同样全部走真实物理引擎（杜绝反物理直线补间）
-    if (lastAnim.animType === 'pot_direct' || lastAnim.animType === 'pot_long') {
-      const liveDirect = findRealDirectShot(
-        worldRef.current.balls,
-        ballColor,
-        lastAnim.animType === 'pot_long' ? 80 : 60,
-      );
-      if (liveDirect) {
-        const cue = worldRef.current.getCueBall();
-        worldRef.current.pocketAssist = 1.15;
+    // 防守 / 斯诺克卡牌：优先直接在当前台面上真实薄切红球演示安全防守
+    if (lastAnim.animType === 'defense_snooker' || lastAnim.animType === 'defense_safety') {
+      const liveSafety = findRealSafetyShot(worldRef.current.balls, ballColor);
+      if (liveSafety) {
+        worldRef.current.pocketAssist = 1.0;
         for (const b of worldRef.current.balls) {
-          b.isTarget = b.id === liveDirect.targetBallId;
+          b.isTarget = b.id === liveSafety.targetBallId;
         }
-        aimAngleRef.current = liveDirect.strikeAngle;
-        pendingCardAnimRef.current = { cmd: lastAnim };
-        scene3dRef.current?.triggerStrikeImpulse();
-        soundManager.playSfx('cue.strike.medium', liveDirect.powerPercent / 100);
-        if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
-        worldRef.current.strike(liveDirect.strikeAngle, liveDirect.powerPercent, 0, 0);
+        queueCardPhysicsShot(liveSafety.strikeAngle, liveSafety.powerPercent, 0, liveSafety.tipY);
         return;
       }
     }
 
+    // 直攻 / 远台卡牌：优先直接在当前开球后的台面上真实物理进袋演示！
+    if (
+      lastAnim.animType === 'pot_direct' ||
+      lastAnim.animType === 'pot_long' ||
+      lastAnim.animType === 'pot_light' ||
+      lastAnim.animType === 'pot_thin' ||
+      lastAnim.animType === 'pot_power' ||
+      lastAnim.animType === 'pot_double'
+    ) {
+      const isLong = lastAnim.animType === 'pot_long';
+      const liveDirect = findRealDirectShot(
+        worldRef.current.balls,
+        ballColor,
+        isLong ? 80 : 60,
+        undefined,
+        isLong,
+      );
+      if (liveDirect) {
+        worldRef.current.pocketAssist = 1.15;
+        for (const b of worldRef.current.balls) {
+          b.isTarget = b.id === liveDirect.targetBallId;
+        }
+        queueCardPhysicsShot(liveDirect.strikeAngle, liveDirect.powerPercent, 0, 0);
+        return;
+      }
+    }
+
+    // 兜底：若当前台面已无对应目标球，使用标准 6 彩球局演示卡牌真实物理效果
     const demo = createRealCardShotDemo(lastAnim.animType, ballColor);
     if (demo) {
       worldRef.current.loadBalls(demo.balls, 1.15);
-      const cue = worldRef.current.getCueBall();
-      aimAngleRef.current = demo.strikeAngle;
-      pendingCardAnimRef.current = { cmd: lastAnim };
-      scene3dRef.current?.triggerStrikeImpulse();
-      soundManager.playSfx('cue.strike.medium', demo.powerPercent / 100);
-      if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
-      worldRef.current.strike(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
+      queueCardPhysicsShot(demo.strikeAngle, demo.powerPercent, demo.tipX, demo.tipY);
       return;
     }
 
@@ -773,89 +697,13 @@ export function TableStage({
     worldRef.current.strike(aimAngleRef.current, usedPower, 0, 0);
   }, [powerPercent, shotLocked]);
 
-  // 快进跳过对手真实物理围球演播（按空格或点击右下角跳过）：用同一真实物理引擎瞬时跑完剩余杆数！
-  const skipOpponentRun = useCallback(() => {
-    const run = opponentRunRef.current;
-    if (!run) return;
-    const world = worldRef.current;
-
-    // 1. 若当前有一杆正在物理滚动，先把它跑停并结算
-    if (world.isSimulating) {
-      let guard = 0;
-      while (world.isSimulating && guard < 260) {
-        world.step(16.6667);
-        guard += 1;
-      }
-      const outcome = world.buildOutcome(run.ballOn);
-      world.respotPottedColors();
-      if (outcome.targetPotted && !outcome.foul) {
-        run.breakTotal += outcome.pointsScored;
-        const hitColor = outcome.pottedBalls[0] ?? (run.ballOn === 'red' ? 'red' : 'blue');
-        onOpponentScoreTick?.(outcome.pointsScored, hitColor, run.breakTotal);
-        if (run.ballOn === 'red') run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
-        run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
-      } else {
-        run.finishAfterPause = true;
-      }
-    }
-
-    // 2. 用真实刚体物理循环跑完剩下的连杆直到第 8 红失误
-    let safetyLimit = 18;
-    while (!run.finishAfterPause && safetyLimit > 0) {
-      safetyLimit -= 1;
-      const shouldMiss = run.ballOn === 'red' && run.redsPotted >= run.targetRedLimit;
-      const shot =
-        run.phase !== 'pause' && run.currentShot
-          ? run.currentShot
-          : solveRealOpponentShot(world.balls, run.ballOn, shouldMiss, 1.18);
-      run.currentShot = null;
-      if (!shot) break;
-
-      world.pocketAssist = 1.18;
-      for (const b of world.balls) {
-        b.isTarget = run.ballOn === 'red' ? b.color === 'red' : b.color !== 'red' && b.color !== 'cue';
-      }
-      world.strike(shot.strikeAngle, shot.powerPercent, 0, shot.tipY);
-      let guard = 0;
-      while (world.isSimulating && guard < 260) {
-        world.step(16.6667);
-        guard += 1;
-      }
-      const outcome = world.buildOutcome(run.ballOn);
-      world.respotPottedColors();
-      if (outcome.targetPotted && !outcome.foul) {
-        run.breakTotal += outcome.pointsScored;
-        const hitColor = outcome.pottedBalls[0] ?? shot.targetColor;
-        onOpponentScoreTick?.(outcome.pointsScored, hitColor, run.breakTotal);
-        if (run.ballOn === 'red') run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
-        run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
-      } else {
-        run.finishAfterPause = true;
-      }
-    }
-
-    world.respotPottedColors();
-    const doneId = run.cmd.id;
-    opponentRunRef.current = null;
-    setIsOpponentRunning(false);
-    setOverlayBanner(null);
-    showCornerNotice('正常击球，球权转换');
-    refreshBankCheck();
-    onAnimComplete(doneId);
-  }, [onAnimComplete, onOpponentScoreTick, refreshBankCheck, showCornerNotice]);
-
-  // 键盘快捷键（空格出杆或跳过对手演播、V 切换 3D 机位、←/→ 微调准星、↑/↓ 调力度）
+  // 键盘快捷键（空格出杆、V 切换 3D 机位、←/→ 微调准星、↑/↓ 调力度）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'KeyV') {
         setCameraMode((m) =>
           m === 'cue_3d' ? 'broadcast_3d' : m === 'broadcast_3d' ? 'top_3d' : 'cue_3d',
         );
-        return;
-      }
-      if (e.code === 'Space' && opponentRunRef.current) {
-        e.preventDefault();
-        skipOpponentRun();
         return;
       }
       if (!isPhysicsInteractive || shotLocked) return;
@@ -878,7 +726,7 @@ export function TableStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fireShot, isPhysicsInteractive, lockPowerAndSpin, shotLocked, skipOpponentRun]);
+  }, [fireShot, isPhysicsInteractive, lockPowerAndSpin, shotLocked]);
 
   // 主 60fps 物理 + 3D 渲染循环
   useEffect(() => {
@@ -996,83 +844,30 @@ export function TableStage({
         }
       }
 
-      // A1. 对手 100% 真实刚体物理围球控制（架杆 → 运杆 → 真物理出杆 → 自然停稳 → 进球停顿 → 再出杆）
-      if (opponentRunRef.current) {
-        const run = opponentRunRef.current;
-        run.phaseElapsedMs += dtMs;
-        const cue = world.getCueBall();
-
-        if (run.phase === 'enter') {
-          if (run.phaseElapsedMs >= OPP_ENTER_MS) {
-            run.phase = 'feather';
-            run.phaseElapsedMs = 0;
-            soundManager.playSfx('cue.backswing', 0.45);
+      // A1. 卡牌效果演示短促架杆蓄力 → 真实刚体物理出杆
+      if (cardCuePrepRef.current) {
+        const prep = cardCuePrepRef.current;
+        prep.elapsedMs += dtMs;
+        if (prep.elapsedMs >= prep.durationMs) {
+          cardCuePrepRef.current = null;
+          pendingCardAnimRef.current = {
+            cmd: prep.cmd,
+            strikeElapsedMs: 0,
+            cueAnchor: prep.cueAnchor,
+            strikeAngle: prep.strikeAngle,
+          };
+          scene3dRef.current?.triggerStrikeImpulse();
+          soundManager.playStrike(prep.powerPercent / 100);
+          scene3dRef.current?.spawnSparks(prep.cueAnchor.x, prep.cueAnchor.y, '#F8FAFC', 8);
+          if (prep.noticeText) {
+            showCornerNotice(prep.noticeText);
           }
-        } else if (run.phase === 'feather') {
-          if (run.phaseElapsedMs >= OPP_FEATHER_MS) {
-            const shot = run.currentShot;
-            if (!shot) {
-              run.phase = 'pause';
-              run.phaseElapsedMs = 0;
-              run.finishAfterPause = true;
-            } else {
-              run.phase = 'strike_roll';
-              run.phaseElapsedMs = 0;
-              if (cue) {
-                run.cueAnchor = { x: cue.x, y: cue.y };
-              }
-              world.pocketAssist = 1.18;
-              for (const b of world.balls) {
-                b.isTarget =
-                  run.ballOn === 'red'
-                    ? b.color === 'red'
-                    : b.color !== 'red' && b.color !== 'cue';
-              }
-              scene3dRef.current?.triggerStrikeImpulse();
-              soundManager.playStrike(shot.powerPercent / 100);
-              if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 6);
-              // 真正调用刚体弹性物理引擎出杆（严格动量定理 + 能量守恒 + 台呢摩擦单调减速！）
-              world.strike(shot.strikeAngle, shot.powerPercent, 0, shot.tipY);
-            }
-          }
-        } else if (run.phase === 'pause') {
-          // 进球/失手后清晰停顿（球杆完全收起），再决定进入下一杆还是交权给玩家
-          if (run.phaseElapsedMs >= OPP_PAUSE_MS) {
-            if (run.finishAfterPause) {
-              const doneId = run.cmd.id;
-              opponentRunRef.current = null;
-              setIsOpponentRunning(false);
-              setOverlayBanner(null);
-              showCornerNotice('正常击球，球权转换');
-              refreshBankCheck();
-              onAnimComplete(doneId);
-            } else {
-              const shouldMiss =
-                run.ballOn === 'red' && run.redsPotted >= run.targetRedLimit;
-              const nextSolved = solveRealOpponentShot(
-                world.balls,
-                run.ballOn,
-                shouldMiss,
-                1.18,
-              );
-              if (!nextSolved) {
-                const doneId = run.cmd.id;
-                opponentRunRef.current = null;
-                setIsOpponentRunning(false);
-                setOverlayBanner(null);
-                showCornerNotice('正常击球，球权转换');
-                refreshBankCheck();
-                onAnimComplete(doneId);
-              } else {
-                const currCue = world.getCueBall();
-                run.currentShot = nextSolved;
-                run.cueAnchor = currCue ? { x: currCue.x, y: currCue.y } : run.cueAnchor;
-                run.phase = 'enter';
-                run.phaseElapsedMs = 0;
-              }
-            }
-          }
+          world.strike(prep.strikeAngle, prep.powerPercent, prep.tipX, prep.tipY);
         }
+      }
+
+      if (pendingCardAnimRef.current) {
+        pendingCardAnimRef.current.strikeElapsedMs += dtMs;
       }
 
       // A. 物理推进
@@ -1093,35 +888,7 @@ export function TableStage({
           },
         });
 
-        if (finished && opponentRunRef.current && opponentRunRef.current.phase === 'strike_roll') {
-          const run = opponentRunRef.current;
-          const outcome = world.buildOutcome(run.ballOn);
-          world.respotPottedColors();
-
-          if (outcome.targetPotted && !outcome.foul) {
-            const pottedColor = outcome.pottedBalls[0] ?? (run.ballOn === 'red' ? 'red' : 'blue');
-            soundManager.playScore(pottedColor);
-            run.breakTotal += outcome.pointsScored;
-            onOpponentScoreTick?.(outcome.pointsScored, pottedColor, run.breakTotal);
-            showCornerNotice(
-              `对手进${BALL_PALETTE[pottedColor].label} +${outcome.pointsScored}（单杆 ${run.breakTotal}）`,
-            );
-            if (run.ballOn === 'red') {
-              run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
-            }
-            const redsStillLeft = world.balls.some((b) => b.color === 'red' && !b.potted);
-            run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
-            if (run.ballOn === 'red' && !redsStillLeft) {
-              run.finishAfterPause = true;
-            }
-          } else {
-            // 对手失误未进（或第 8 红失手），停顿后将球权正式交还玩家
-            run.finishAfterPause = true;
-          }
-
-          run.phase = 'pause';
-          run.phaseElapsedMs = 0;
-        } else if (finished && pendingCardAnimRef.current) {
+        if (finished && pendingCardAnimRef.current) {
           const { cmd } = pendingCardAnimRef.current;
           pendingCardAnimRef.current = null;
           world.respotPottedColors();
@@ -1363,12 +1130,12 @@ export function TableStage({
           !world.isSimulating &&
           !cueGlideRef.current &&
           !autoBreakSimRef.current &&
-          !opponentRunRef.current &&
+          !cardCuePrepRef.current &&
           !pendingCardAnimRef.current &&
           !activeScriptRef.current,
       );
 
-      // 计算对手围球演播时的真实 3D 球杆显示状态（再架杆入场 → 2次运杆 → 送杆击球并收杆 → 进球停顿隐藏）
+      // 计算卡牌出牌演示时的 3D 细杆架杆与收杆状态（蓄力 280ms → 送杆击球 → 顺势收杆）
       let renderShowCue = playerShowCue;
       let renderAimAngle = aimAngleRef.current;
       let renderPullback = isBreakMode
@@ -1377,39 +1144,24 @@ export function TableStage({
       let renderCueRetract = 0;
       let renderCueAnchor: { x: number; y: number } | null = null;
 
-      if (opponentRunRef.current && opponentRunRef.current.currentShot) {
-        const run = opponentRunRef.current;
-        const activeShot = run.currentShot;
-        if (activeShot) {
-          renderAimAngle = activeShot.strikeAngle;
-          renderCueAnchor = run.cueAnchor;
-          if (run.phase === 'enter') {
-            // 再出杆前：球杆从后方平稳架入就位
-            const u = Math.min(1, run.phaseElapsedMs / OPP_ENTER_MS);
-            const ease = 1 - Math.pow(1 - u, 3);
-            renderShowCue = true;
-            renderPullback = 0.14;
-            renderCueRetract = (1 - ease) * 1.1;
-          } else if (run.phase === 'feather') {
-            // 运杆过程：2 次清晰前后试杆 + 顶点微停
-            const u = Math.min(1, run.phaseElapsedMs / OPP_FEATHER_MS);
-            renderShowCue = true;
-            renderPullback = computeFeatherPullback(u);
-            renderCueRetract = 0;
-          } else if (run.phase === 'strike_roll') {
-            // 出杆瞬间留杆送杆，随后 380ms 内顺势向后收杆退场
-            const retractMs = run.phaseElapsedMs - 140;
-            if (retractMs < 380) {
-              renderShowCue = true;
-              renderPullback = -0.05;
-              renderCueRetract = retractMs <= 0 ? 0 : Math.pow(retractMs / 380, 1.8) * 1.35;
-            } else {
-              renderShowCue = false;
-            }
-          } else {
-            // pause 阶段：进球后完全收杆停顿
-            renderShowCue = false;
-          }
+      if (cardCuePrepRef.current) {
+        const prep = cardCuePrepRef.current;
+        const u = Math.min(1, prep.elapsedMs / prep.durationMs);
+        renderShowCue = true;
+        renderAimAngle = prep.strikeAngle;
+        renderCueAnchor = prep.cueAnchor;
+        renderPullback = 0.14 + (1 - Math.pow(1 - u, 2)) * 0.52;
+      } else if (pendingCardAnimRef.current) {
+        const active = pendingCardAnimRef.current;
+        const retractMs = active.strikeElapsedMs - 110;
+        if (retractMs < 320) {
+          renderShowCue = true;
+          renderAimAngle = active.strikeAngle;
+          renderCueAnchor = active.cueAnchor;
+          renderPullback = -0.05;
+          renderCueRetract = retractMs <= 0 ? 0 : Math.pow(retractMs / 320, 1.8) * 1.25;
+        } else {
+          renderShowCue = false;
         }
       }
 
@@ -1429,7 +1181,8 @@ export function TableStage({
           isSimulating:
             world.isSimulating ||
             Boolean(autoBreakSimRef.current) ||
-            Boolean(opponentRunRef.current) ||
+            Boolean(cardCuePrepRef.current) ||
+            Boolean(pendingCardAnimRef.current) ||
             Boolean(activeScriptRef.current),
           isBreakMode,
           activeDZone: dZone,
@@ -1453,7 +1206,6 @@ export function TableStage({
     isPhysicsInteractive,
     lockPowerAndSpin,
     onAnimComplete,
-    onOpponentScoreTick,
     onShotComplete,
     powerPercent,
     refreshBankCheck,
@@ -1625,28 +1377,18 @@ export function TableStage({
           </div>
         )}
 
-        {/* 对手演播跳过按钮（无框细体纯文字） */}
-        {isOpponentRunning && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              skipOpponentRun();
-            }}
-            className="absolute right-4 bottom-3 text-xs font-light tracking-wide text-[#E2B857]/90 transition hover:text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]"
-          >
-            按空格跳过对手围球演播
-          </button>
-        )}
-
-        {/* 玩家打进上手机会球后：屏幕中央直接出现三张半透明卡牌（保持背后 3D 球型清晰可见） */}
+        {/* 卡牌对战模式：屏幕中央半透明卡牌浮现（保持背后 3D 球型清晰可见，点选即按卡牌效果演示出杆） */}
         {overlayCards && overlayCards.length > 0 && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className="absolute inset-0 flex items-center justify-center px-4"
           >
-            <div className="grid w-full max-w-2xl grid-cols-3 gap-4">
-              {overlayCards.slice(0, 3).map((card) => (
+            <div
+              className={`grid w-full gap-3.5 ${
+                overlayCards.length >= 4 ? 'max-w-3xl grid-cols-4' : 'max-w-2xl grid-cols-3'
+              }`}
+            >
+              {overlayCards.slice(0, 4).map((card) => (
                 <button
                   key={card.instanceId}
                   type="button"

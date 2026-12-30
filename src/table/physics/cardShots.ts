@@ -339,6 +339,7 @@ export function findRealDirectShot(
   targetColor: BallColor = 'red',
   preferredPower = 66,
   preferredPocketIds?: PocketDef['id'][],
+  preferLong = false,
 ): RealDirectShotSolution | null {
   const cue = balls.find((b) => b.color === 'cue' && !b.potted);
   if (!cue) return null;
@@ -383,8 +384,9 @@ export function findRealDirectShot(
       if (!isSegmentClear(cue.x, cue.y, gx, gy, balls, ex)) continue;
       if (!isSegmentClear(target.x, target.y, pocket.x, pocket.y, balls, ex)) continue;
 
+      const totalDist = cLen + uLen;
       list.push({
-        score: cutAngleDeg * 5 + (cLen + uLen) * 0.1,
+        score: preferLong ? cutAngleDeg * 5 - totalDist * 0.14 : cutAngleDeg * 5 + totalDist * 0.1,
         targetBallId: target.id,
         pocket,
         strikeAngle: Math.atan2(cy, cx),
@@ -395,7 +397,7 @@ export function findRealDirectShot(
 
   list.sort((a, b) => a.score - b.score);
 
-  for (const c of list.slice(0, 6)) {
+  for (const c of list.slice(0, 8)) {
     for (const dAng of [0, 0.004, -0.004]) {
       const ang = c.strikeAngle + dAng;
       if (simulateVerifyShot(balls, c.targetBallId, targetColor, ang, preferredPower, false, 1.15)) {
@@ -410,6 +412,70 @@ export function findRealDirectShot(
     }
   }
 
+  return null;
+}
+
+/**
+ * 在当前真实台面上求解一杆斯诺克防守/薄切安全球（供防守卡牌直接在当前台面真实演示）：
+ * 先合法碰到一颗无遮挡目标红球、无犯规，且尽量不进袋、让白球安全回撤。
+ */
+export function findRealSafetyShot(
+  balls: SimBall[],
+  targetColor: BallColor = 'red',
+): { targetBallId: string; strikeAngle: number; powerPercent: number; tipY: number } | null {
+  const cue = balls.find((b) => b.color === 'cue' && !b.potted);
+  if (!cue) return null;
+
+  const candidates = balls
+    .filter((b) => b.color === targetColor && !b.potted)
+    .sort((a, b) => Math.hypot(a.x - cue.x, a.y - cue.y) - Math.hypot(b.x - cue.x, b.y - cue.y));
+
+  for (const target of candidates.slice(0, 8)) {
+    const dx = target.x - cue.x;
+    const dy = target.y - cue.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < BALL_RADIUS * 2.5) continue;
+    const baseAngle = Math.atan2(dy, dx);
+    // 尝试左右薄切偏移角，优先轻擦红球边缘把白球送离红球堆
+    const perpX = -dy / dist;
+    const perpY = dx / dist;
+
+    for (const side of [1, -1]) {
+      const gx = target.x + perpX * side * (BALL_RADIUS * 1.35);
+      const gy = target.y + perpY * side * (BALL_RADIUS * 1.35);
+      if (!isSegmentClear(cue.x, cue.y, gx, gy, balls, new Set([cue.id, target.id]))) continue;
+
+      const strikeAngle = Math.atan2(gy - cue.y, gx - cue.x);
+      for (const pwr of [38, 46, 30]) {
+        const sim = new SnookerPhysicsWorld();
+        sim.loadBalls(
+          balls
+            .filter((b) => !b.potted)
+            .map((b) => ({
+              id: b.id,
+              color: b.color,
+              x: b.x,
+              y: b.y,
+              isTarget: b.color === targetColor,
+            })),
+          1.0,
+        );
+        sim.strike(strikeAngle, pwr, 0, 0.5);
+        for (let f = 0; f < 220; f++) {
+          if (sim.step(16.6667)) break;
+        }
+        const out = sim.buildOutcome(targetColor);
+        if (!out.foul && out.firstHitBall === targetColor && !out.targetPotted) {
+          return { targetBallId: target.id, strikeAngle, powerPercent: pwr, tipY: 0.5 };
+        }
+      }
+    }
+
+    // 兜底：若边缘全受阻，轻碰正中心做贴球安全球
+    if (isSegmentClear(cue.x, cue.y, target.x, target.y, balls, new Set([cue.id, target.id]))) {
+      return { targetBallId: target.id, strikeAngle: baseAngle, powerPercent: 28, tipY: 0.6 };
+    }
+  }
   return null;
 }
 

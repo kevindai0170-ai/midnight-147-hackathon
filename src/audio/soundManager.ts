@@ -34,6 +34,19 @@ const PRELOAD_CORE_EVENTS = [
   'rail.hit.hard',
   'pocket.corner.medium',
   'pocket.middle.medium',
+  // 卡牌核心高频交互零延迟预解码
+  'card.fan',
+  'card.deal',
+  'card.draw',
+  'card.hover',
+  'card.select',
+  'card.cut',
+  'card.play.normal',
+  'card.play.heavy',
+  'card.play.defense',
+  'card.play.gold',
+  'card.discard',
+  'card.denied',
 ];
 
 function clamp01(x: number): number {
@@ -321,6 +334,112 @@ class SnookerSoundManager implements SoundManagerAPI {
     window.setTimeout(() => {
       this.playSfx(`decider.penalty${clampedPts}`, 0.65);
     }, 180);
+  }
+
+  // ============================================================================
+  // 卡牌专属音效快捷接口（22_card · 15 事件 / 36 实录 WAV 变体）
+  // ============================================================================
+
+  /** 洗牌：riffle = 花式弹指搓洗（开局/大洗），overhand = 手搓切洗（回合重洗） */
+  playCardShuffle(style: 'riffle' | 'overhand' = 'riffle'): void {
+    this.playSfx(style === 'riffle' ? 'card.shuffle.riffle' : 'card.shuffle.overhand', 0.82);
+  }
+
+  /** 切牌：分叠轻擦 + 干脆双拍落桌 */
+  playCardCut(): void {
+    this.playSfx('card.cut', 0.82);
+  }
+
+  /** 扇形展牌：打进机会红球弹出 3 张半透明卡牌 / 展开奖励卡 */
+  playCardFan(): void {
+    this.playSfx('card.fan', 0.8);
+  }
+
+  /** 单张发牌（台呢滑落） */
+  playCardDeal(): void {
+    this.playSfx('card.deal', 0.78);
+  }
+
+  /** 连发多张手牌（错峰节奏，避免多张叠音） */
+  playCardDealBurst(count = 3, intervalMs = 85): void {
+    const safeCount = Math.max(1, Math.min(8, Math.round(count)));
+    for (let i = 0; i < safeCount; i++) {
+      window.setTimeout(() => {
+        this.playSfx('card.deal', 0.76);
+      }, i * intervalMs);
+    }
+  }
+
+  /** 抽牌上手 */
+  playCardDraw(): void {
+    this.playSfx('card.draw', 0.78);
+  }
+
+  /** 鼠标悬停轻掠卡牌 */
+  playCardHover(): void {
+    this.playSfx('card.hover', 0.65);
+  }
+
+  /** 点击拿起/预选卡牌 */
+  playCardSelect(): void {
+    this.playSfx('card.select', 0.74);
+  }
+
+  /** 按牌面权重分档播放出牌音 */
+  playCardPlay(tier: 'normal' | 'heavy' | 'defense' | 'gold' = 'normal'): void {
+    this.playSfx(`card.play.${tier}`, tier === 'normal' ? 0.82 : 0.88);
+  }
+
+  /** 根据 CardView 字段自动匹配最贴合的出牌档位（成员 A / B 通用） */
+  playCardForView(card: {
+    cost?: number;
+    ballType?: string;
+    highlightGold?: boolean;
+    tags?: string[];
+  }): void {
+    if (card.highlightGold) {
+      this.playCardPlay('gold');
+      return;
+    }
+    if (
+      card.ballType === 'defense' ||
+      card.tags?.includes('defense') ||
+      card.tags?.includes('snooker') ||
+      card.tags?.includes('shield')
+    ) {
+      this.playCardPlay('defense');
+      return;
+    }
+    if (
+      (card.cost ?? 1) >= 2 ||
+      card.tags?.includes('power') ||
+      card.tags?.includes('burst') ||
+      card.tags?.includes('bank') ||
+      card.tags?.includes('long')
+    ) {
+      this.playCardPlay('heavy');
+      return;
+    }
+    this.playCardPlay('normal');
+  }
+
+  /** 弃牌推入弃牌堆 */
+  playCardDiscard(): void {
+    this.playSfx('card.discard', 0.75);
+  }
+
+  /** 翻牌揭示（奖励牌 / 拆封新卡） */
+  playCardReveal(): void {
+    this.playSfx('card.reveal', 0.8);
+  }
+
+  /** 不可出牌（AP 不足或当前台面不满足翻袋等条件） */
+  playCardDenied(): void {
+    this.playCardDeniedRaw();
+  }
+
+  private playCardDeniedRaw(): void {
+    this.playSfx('card.denied', 0.78);
   }
 
   playSfx(eventId: string, intensity = 0.75): void {
