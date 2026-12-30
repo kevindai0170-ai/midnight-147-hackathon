@@ -1,0 +1,469 @@
+import type { BallColor } from '../../shared/types';
+import {
+  BALL_RADIUS,
+  MAX_SIMULATION_MS,
+  PHYSICS_SUBSTEPS,
+  PLAY_AREA,
+  POCKETS,
+  STOP_SPEED_THRESHOLD,
+} from './constants';
+import type { InitialBallSpec } from '../presets/breakBranches';
+
+export interface SimBall {
+  id: string;
+  color: BallColor | 'cue';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  potted: boolean;
+  isTarget: boolean;
+  /** 仅母球使用：残余纵旋（高杆 <0 跟进 / 低杆 >0 拉回）与横塞（左/右） */
+  spinFollow: number;
+  spinSide: number;
+}
+
+export interface PhysicsCallbacks {
+  onBallHit?: (x: number, y: number, impactSpeed: number) => void;
+  onRailHit?: (x: number, y: number, impactSpeed: number) => void;
+  onPocket?: (x: number, y: number, color: BallColor | 'cue') => void;
+}
+
+export interface ShotOutcomeSummary {
+  firstHitBall: BallColor | null;
+  pottedBalls: BallColor[];
+  cueBallPotted: boolean;
+  targetPotted: boolean;
+  foul: boolean;
+  cushionHits: number;
+  cueBallFinalX: number;
+  cueBallFinalY: number;
+}
+
+export interface AimGuideResult {
+  cueStart: { x: number; y: number };
+  firstImpact: { x: number; y: number };
+  hitBallId: string | null;
+  hitBallColor: BallColor | null;
+  /** 击中目标球后，目标球的预测去向 */
+  objectPathEnd?: { x: number; y: number };
+  /** 碰库后的一库反弹预测线（主要用于塞尔比解球） */
+  cushionBounceEnd?: { x: number; y: number };
+  /** 直线是否被非目标彩球挡住（用于提示“被斯诺克”） */
+  isBlockedByNonTarget: boolean;
+}
+
+/**
+ * 2D 刚体台球物理引擎（子步进防穿模 + 宽容袋口吸附 + 4 秒强停兜底）
+ */
+export class SnookerPhysicsWorld {
+  balls: SimBall[] = [];
+  isSimulating = false;
+  elapsedMs = 0;
+  pocketAssist = 1.15;
+
+  firstHitBall: BallColor | null = null;
+  pottedBalls: BallColor[] = [];
+  cueBallPotted = false;
+  cushionHits = 0;
+  private cueHasHitObject = false;
+
+  loadBalls(specs: InitialBallSpec[], pocketAssist = 1.15): void {
+    this.balls = specs.map((s) => ({
+      id: s.id,
+      color: s.color,
+      x: s.x,
+      y: s.y,
+      vx: 0,
+      vy: 0,
+      potted: false,
+      isTarget: Boolean(s.isTarget),
+      spinFollow: 0,
+      spinSide: 0,
+    }));
+    this.pocketAssist = pocketAssist;
+    this.isSimulating = false;
+    this.elapsedMs = 0;
+    this.firstHitBall = null;
+    this.pottedBalls = [];
+    this.cueBallPotted = false;
+    this.cushionHits = 0;
+    this.cueHasHitObject = false;
+  }
+
+  getCueBall(): SimBall | undefined {
+    return this.balls.find((b) => b.color === 'cue');
+  }
+
+  /**
+   * 发射母球
+   * @param angle 弧度角
+   * @param powerPercent 10~100
+   * @param tipX -1 | 0 | 1（左塞/中/右塞）
+   * @param tipY -1 | 0 | 1（高杆/中/低杆）
+   */
+  strike(angle: number, powerPercent: number, tipX: number, tipY: number): void {
+    const cue = this.getCueBall();
+    if (!cue || cue.potted) return;
+
+    const clampedPower = Math.max(12, Math.min(100, powerPercent));
+    // 速度范围：轻推 ~5.5 px/frame，满力 ~23 px/frame
+    const speed = 4.2 + (clampedPower / 100) * 19.5;
+
+    cue.vx = Math.cos(angle) * speed;
+    cue.vy = Math.sin(angle) * speed;
+    // tipY = -1 高杆(正跟进), tipY = +1 低杆(负拉回)
+    cue.spinFollow = -tipY * (clampedPower / 100) * 5.2;
+    cue.spinSide = tipX * (clampedPower / 100) * 0.24;
+
+    this.isSimulating = true;
+    this.elapsedMs = 0;
+    this.firstHitBall = null;
+    this.pottedBalls = [];
+    this.cueBallPotted = false;
+    this.cushionHits = 0;
+    this.cueHasHitObject = false;
+  }
+
+  /** 每帧推进物理；返回 true 表示本杆已全部停稳 */
+  step(dtMs: number, callbacks?: PhysicsCallbacks): boolean {
+    if (!this.isSimulating) return false;
+
+    const clampedDt = Math.min(dtMs, 34);
+    this.elapsedMs += clampedDt;
+    const frameScale = clampedDt / 16.6667;
+    const subDt = frameScale / PHYSICS_SUBSTEPS;
+
+    // 超过 3.2 秒后加大阻尼，4.0 秒硬停，彻底杜绝卡死
+    const lateDampingBoost = this.elapsedMs > 3000 ? 0.94 : 1.0;
+
+    for (let stepIdx = 0; stepIdx < PHYSICS_SUBSTEPS; stepIdx++) {
+      // 1. 位移与台呢摩擦
+      for (const b of this.balls) {
+        if (b.potted) continue;
+        b.x += b.vx * subDt;
+        b.y += b.vy * subDt;
+
+        // 柔和的滑动摩擦（高速滚得畅快，低速利落停住）
+        const friction = Math.pow(0.985 * lateDampingBoost, subDt);
+        b.vx *= friction;
+        b.vy *= friction;
+
+        // 袋口轻微吸附漏斗效应（仅对进入袋口附近的球生效，提升手感）
+        for (const p of POCKETS) {
+          const dx = p.x - b.x;
+          const dy = p.y - b.y;
+          const dist = Math.hypot(dx, dy);
+          const effectiveR = p.radius * (b.color === 'cue' ? 0.92 : this.pocketAssist);
+
+          if (dist < effectiveR) {
+            b.potted = true;
+            b.vx = 0;
+            b.vy = 0;
+            if (b.color === 'cue') {
+              this.cueBallPotted = true;
+            } else {
+              this.pottedBalls.push(b.color);
+            }
+            callbacks?.onPocket?.(p.x, p.y, b.color);
+            break;
+          } else if (dist < effectiveR * 1.45 && b.color !== 'cue') {
+            // 极轻微袋口引力，减少“弹袋角气人”情况
+            const pull = 0.085 * subDt * this.pocketAssist;
+            b.vx += (dx / dist) * pull;
+            b.vy += (dy / dist) * pull;
+          }
+        }
+      }
+
+      // 2. 库边碰撞反弹（避开袋口缺口）
+      for (const b of this.balls) {
+        if (b.potted) continue;
+        const nearPocket = POCKETS.some((p) => Math.hypot(b.x - p.x, b.y - p.y) < p.radius * 1.25);
+        if (nearPocket) continue;
+
+        let hitRail = false;
+        let railImpact = 0;
+
+        if (b.x - BALL_RADIUS < PLAY_AREA.left) {
+          b.x = PLAY_AREA.left + BALL_RADIUS;
+          railImpact = Math.abs(b.vx);
+          b.vx = Math.abs(b.vx) * 0.82;
+          if (b.color === 'cue' && b.spinSide !== 0) {
+            b.vy += b.spinSide * railImpact * 0.55;
+            b.spinSide *= 0.4;
+          }
+          hitRail = true;
+        } else if (b.x + BALL_RADIUS > PLAY_AREA.right) {
+          b.x = PLAY_AREA.right - BALL_RADIUS;
+          railImpact = Math.abs(b.vx);
+          b.vx = -Math.abs(b.vx) * 0.82;
+          if (b.color === 'cue' && b.spinSide !== 0) {
+            b.vy -= b.spinSide * railImpact * 0.55;
+            b.spinSide *= 0.4;
+          }
+          hitRail = true;
+        }
+
+        if (b.y - BALL_RADIUS < PLAY_AREA.top) {
+          b.y = PLAY_AREA.top + BALL_RADIUS;
+          railImpact = Math.max(railImpact, Math.abs(b.vy));
+          b.vy = Math.abs(b.vy) * 0.82;
+          if (b.color === 'cue' && b.spinSide !== 0) {
+            b.vx += b.spinSide * railImpact * 0.55;
+            b.spinSide *= 0.4;
+          }
+          hitRail = true;
+        } else if (b.y + BALL_RADIUS > PLAY_AREA.bottom) {
+          b.y = PLAY_AREA.bottom - BALL_RADIUS;
+          railImpact = Math.max(railImpact, Math.abs(b.vy));
+          b.vy = -Math.abs(b.vy) * 0.82;
+          if (b.color === 'cue' && b.spinSide !== 0) {
+            b.vx -= b.spinSide * railImpact * 0.55;
+            b.spinSide *= 0.4;
+          }
+          hitRail = true;
+        }
+
+        if (hitRail && railImpact > 0.4) {
+          this.cushionHits += 1;
+          callbacks?.onRailHit?.(b.x, b.y, railImpact);
+        }
+      }
+
+      // 3. 球与球完全弹性碰撞
+      const minDist = BALL_RADIUS * 2;
+      for (let i = 0; i < this.balls.length; i++) {
+        const a = this.balls[i];
+        if (a.potted) continue;
+        for (let j = i + 1; j < this.balls.length; j++) {
+          const b = this.balls[j];
+          if (b.potted) continue;
+
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist === 0 || dist >= minDist) continue;
+
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = minDist - dist;
+
+          // 分离重叠防止粘球
+          a.x -= nx * (overlap * 0.5 + 0.01);
+          a.y -= ny * (overlap * 0.5 + 0.01);
+          b.x += nx * (overlap * 0.5 + 0.01);
+          b.y += ny * (overlap * 0.5 + 0.01);
+
+          const rvx = b.vx - a.vx;
+          const rvy = b.vy - a.vy;
+          const velAlongNormal = rvx * nx + rvy * ny;
+          if (velAlongNormal > 0) continue;
+
+          const restitution = 0.94;
+          const impulse = (-(1 + restitution) * velAlongNormal) / 2;
+          a.vx -= impulse * nx;
+          a.vy -= impulse * ny;
+          b.vx += impulse * nx;
+          b.vy += impulse * ny;
+
+          const impactSpeed = Math.abs(velAlongNormal);
+          if (impactSpeed > 0.35) {
+            callbacks?.onBallHit?.((a.x + b.x) / 2, (a.y + b.y) / 2, impactSpeed);
+          }
+
+          // 记录白球首次碰到的球 + 高低杆纵旋效果
+          if (a.color === 'cue' || b.color === 'cue') {
+            const cue = a.color === 'cue' ? a : b;
+            const other = a.color === 'cue' ? b : a;
+            if (this.firstHitBall === null && other.color !== 'cue') {
+              this.firstHitBall = other.color;
+            }
+            if (!this.cueHasHitObject && cue.spinFollow !== 0) {
+              this.cueHasHitObject = true;
+              const dirX = a.color === 'cue' ? nx : -nx;
+              const dirY = a.color === 'cue' ? ny : -ny;
+              cue.vx += dirX * cue.spinFollow * 0.55;
+              cue.vy += dirY * cue.spinFollow * 0.55;
+              cue.spinFollow = 0;
+            }
+          }
+        }
+      }
+    }
+
+    // 检查是否全部停稳或触发 4 秒硬超时
+    let anyMoving = false;
+    for (const b of this.balls) {
+      if (b.potted) continue;
+      const spd = Math.hypot(b.vx, b.vy);
+      if (spd < STOP_SPEED_THRESHOLD || this.elapsedMs >= MAX_SIMULATION_MS) {
+        b.vx = 0;
+        b.vy = 0;
+      } else {
+        anyMoving = true;
+      }
+    }
+
+    if (!anyMoving) {
+      this.isSimulating = false;
+      return true;
+    }
+    return false;
+  }
+
+  buildOutcome(): ShotOutcomeSummary {
+    const cue = this.getCueBall();
+    const targetPotted = this.balls.some((b) => b.isTarget && b.potted);
+    const wrongBallPotted = this.balls.some((b) => b.color !== 'cue' && !b.isTarget && b.potted);
+    const hitWrongFirst =
+      this.firstHitBall !== null &&
+      this.balls.some((b) => b.isTarget) &&
+      !this.balls.some((b) => b.isTarget && b.color === this.firstHitBall);
+
+    const foul = this.cueBallPotted || wrongBallPotted || hitWrongFirst;
+
+    return {
+      firstHitBall: this.firstHitBall,
+      pottedBalls: [...this.pottedBalls],
+      cueBallPotted: this.cueBallPotted,
+      targetPotted: targetPotted && !this.cueBallPotted,
+      foul,
+      cushionHits: this.cushionHits,
+      cueBallFinalX: cue?.x ?? PLAY_AREA.left + PLAY_AREA.width * 0.3,
+      cueBallFinalY: cue?.y ?? PLAY_AREA.top + PLAY_AREA.height * 0.5,
+    };
+  }
+}
+
+/**
+ * 瞄准辅助线计算（精确球体扫掠碰撞 + 目标球去向 + 可选一库反弹线）
+ */
+export function computeAimGuide(
+  balls: SimBall[],
+  angle: number,
+  maxLength: number,
+  showOneCushion: boolean,
+): AimGuideResult | null {
+  const cue = balls.find((b) => b.color === 'cue' && !b.potted);
+  if (!cue) return null;
+
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const minX = PLAY_AREA.left + BALL_RADIUS;
+  const maxX = PLAY_AREA.right - BALL_RADIUS;
+  const minY = PLAY_AREA.top + BALL_RADIUS;
+  const maxY = PLAY_AREA.bottom - BALL_RADIUS;
+
+  // 1. 求到库边的最短距离
+  let railT = maxLength;
+  let hitVerticalRail = false;
+  if (dx < -1e-6) {
+    const t = (minX - cue.x) / dx;
+    if (t > 0 && t < railT) {
+      railT = t;
+      hitVerticalRail = true;
+    }
+  } else if (dx > 1e-6) {
+    const t = (maxX - cue.x) / dx;
+    if (t > 0 && t < railT) {
+      railT = t;
+      hitVerticalRail = true;
+    }
+  }
+
+  if (dy < -1e-6) {
+    const t = (minY - cue.y) / dy;
+    if (t > 0 && t < railT) {
+      railT = t;
+      hitVerticalRail = false;
+    }
+  } else if (dy > 1e-6) {
+    const t = (maxY - cue.y) / dy;
+    if (t > 0 && t < railT) {
+      railT = t;
+      hitVerticalRail = false;
+    }
+  }
+
+  // 2. 求到最近球体的扫掠碰撞距离（半径 = 2 * BALL_RADIUS）
+  const combinedR = BALL_RADIUS * 2;
+  let bestBallT = railT;
+  let hitBall: SimBall | null = null;
+
+  for (const b of balls) {
+    if (b.color === 'cue' || b.potted) continue;
+    const ocx = b.x - cue.x;
+    const ocy = b.y - cue.y;
+    const proj = ocx * dx + ocy * dy;
+    if (proj <= 0) continue;
+    const perpSq = ocx * ocx + ocy * ocy - proj * proj;
+    if (perpSq >= combinedR * combinedR) continue;
+    const thc = Math.sqrt(combinedR * combinedR - perpSq);
+    const t = proj - thc;
+    if (t > 0 && t < bestBallT) {
+      bestBallT = t;
+      hitBall = b;
+    }
+  }
+
+  const impactX = cue.x + dx * bestBallT;
+  const impactY = cue.y + dy * bestBallT;
+
+  let objectPathEnd: { x: number; y: number } | undefined;
+  let cushionBounceEnd: { x: number; y: number } | undefined;
+
+  if (hitBall) {
+    const odx = hitBall.x - impactX;
+    const ody = hitBall.y - impactY;
+    const olen = Math.hypot(odx, ody) || 1;
+    const previewLen = Math.min(260, maxLength * 0.6);
+    objectPathEnd = {
+      x: hitBall.x + (odx / olen) * previewLen,
+      y: hitBall.y + (ody / olen) * previewLen,
+    };
+  } else if (showOneCushion && railT < maxLength) {
+    // 计算一库反弹路径（帮助塞尔比解球模式）
+    const rdx = hitVerticalRail ? -dx : dx;
+    const rdy = hitVerticalRail ? dy : -dy;
+    const remLen = 460;
+    let bounceT = remLen;
+
+    // 检查反弹线上是否命中球
+    for (const b of balls) {
+      if (b.color === 'cue' || b.potted) continue;
+      const ocx = b.x - impactX;
+      const ocy = b.y - impactY;
+      const proj = ocx * rdx + ocy * rdy;
+      if (proj <= 0) continue;
+      const perpSq = ocx * ocx + ocy * ocy - proj * proj;
+      if (perpSq >= combinedR * combinedR) continue;
+      const thc = Math.sqrt(combinedR * combinedR - perpSq);
+      const t = proj - thc;
+      if (t > 0 && t < bounceT) {
+        bounceT = t;
+      }
+    }
+
+    // 也裁切到第二条库边
+    if (rdx < -1e-6) bounceT = Math.min(bounceT, (minX - impactX) / rdx);
+    if (rdx > 1e-6) bounceT = Math.min(bounceT, (maxX - impactX) / rdx);
+    if (rdy < -1e-6) bounceT = Math.min(bounceT, (minY - impactY) / rdy);
+    if (rdy > 1e-6) bounceT = Math.min(bounceT, (maxY - impactY) / rdy);
+
+    cushionBounceEnd = {
+      x: impactX + rdx * Math.max(0, bounceT),
+      y: impactY + rdy * Math.max(0, bounceT),
+    };
+  }
+
+  return {
+    cueStart: { x: cue.x, y: cue.y },
+    firstImpact: { x: impactX, y: impactY },
+    hitBallId: hitBall?.id ?? null,
+    hitBallColor: hitBall && hitBall.color !== 'cue' ? hitBall.color : null,
+    objectPathEnd,
+    cushionBounceEnd,
+    isBlockedByNonTarget: Boolean(hitBall && !hitBall.isTarget),
+  };
+}

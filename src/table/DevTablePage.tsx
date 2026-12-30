@@ -1,0 +1,332 @@
+import { useCallback, useState } from 'react';
+import type {
+  FixedShotPresetId,
+  GamePhase,
+  PhysicsShotRequest,
+  PhysicsShotResult,
+  TableAnimCommand,
+  TableAnimType,
+} from '../shared/types';
+import { soundManager } from '../audio/soundManager';
+import { TableStage } from './TableStage';
+import { FIXED_SHOT_PRESETS } from './presets/shotPresets';
+
+interface LogEntry {
+  time: string;
+  tag: string;
+  payload: unknown;
+}
+
+const PRESET_LIST: FixedShotPresetId[] = [
+  'stage2_second_open',
+  'stage1_fin_1',
+  'stage1_fin_2',
+  'stage1_fin_3',
+  'stage2_fin_1',
+  'stage2_fin_2',
+  'stage2_fin_3',
+  'selby_fin_1',
+  'selby_fin_2',
+  'selby_fin_3',
+  'selby_escape_1',
+  'selby_escape_2',
+];
+
+const CARD_ANIM_TESTS: Array<{ label: string; animType: TableAnimType; popup: string; crit?: boolean }> = [
+  { label: '直球进袋', animType: 'pot_direct', popup: '-24' },
+  { label: '长台重炮', animType: 'pot_long', popup: '-58', crit: true },
+  { label: '一库翻袋', animType: 'pot_bank', popup: '-46', crit: true },
+  { label: '巧粉增益', animType: 'chalk_buff', popup: '+15 专注' },
+  { label: '斯诺克防守', animType: 'defense_snooker', popup: '+10 护盾' },
+  { label: '塞尔比做斯诺克', animType: 'selby_snooker_defense', popup: '完全封锁' },
+  { label: '三次失手必败', animType: 'forced_defeat_combo', popup: '-999 必败', crit: true },
+];
+
+/**
+ * 成员 B 专属独立调试台（访问 /?dev=table）
+ * 可在无需等待成员 A 任何代码的情况下，一键测试：
+ * - 先手 D 区 3 分区开球（6 分支）
+ * - 后手仅瞄准首杆（2 分支）
+ * - 全部 12 套固定物理球型
+ * - 塞尔比「未打进 → 白球固定停位 → 斯诺克防守演出 → 物理解球」完整串联！
+ */
+export function DevTablePage() {
+  const [phase, setPhase] = useState<GamePhase>('OPENING_BREAK');
+  const [pendingShot, setPendingShot] = useState<PhysicsShotRequest | undefined>({
+    requestId: 'dev_break_1',
+    mode: 'break_free',
+    stageIndex: 1,
+    title: '第 1 关 · 先手开球（D 区 3 分区 × 6 分支）',
+    hintText: '在 D 区内拖动白球，调整力度与打点，点击球桌或按空格出杆！',
+    lockPowerAndSpin: false,
+  });
+  const [lastAnim, setLastAnim] = useState<TableAnimCommand | undefined>(undefined);
+  const [showDZoneDebug, setShowDZoneDebug] = useState(true);
+  const [selbyAutoChain, setSelbyAutoChain] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [resetNonce, setResetNonce] = useState(0);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+
+  const pushLog = useCallback((tag: string, payload: unknown) => {
+    const now = new Date();
+    const time = now.toTimeString().slice(0, 8);
+    setLogs((prev) => [{ time, tag, payload }, ...prev].slice(0, 12));
+  }, []);
+
+  const loadBreakMode = () => {
+    setLastAnim(undefined);
+    setPhase('OPENING_BREAK');
+    setPendingShot({
+      requestId: `dev_break_${Date.now()}`,
+      mode: 'break_free',
+      stageIndex: 1,
+      title: '第 1 关 · 先手开球（D 区 3 分区 × 6 分支）',
+      hintText: '拖动 D 区内白球，选择力度与九宫格打点后出杆',
+      lockPowerAndSpin: false,
+    });
+  };
+
+  const loadPreset = (presetId: FixedShotPresetId) => {
+    const preset = FIXED_SHOT_PRESETS[presetId];
+    setLastAnim(undefined);
+    if (preset.mode === 'second_aim_only') {
+      setPhase('OPENING_SECOND_SHOT');
+    } else if (preset.mode === 'selby_escape') {
+      setPhase('SELBY_ESCAPE_SHOT');
+    } else {
+      setPhase('FINISHER_SHOT');
+    }
+
+    setPendingShot({
+      requestId: `dev_${presetId}_${Date.now()}`,
+      mode: preset.mode,
+      presetId,
+      stageIndex: preset.stageIndex,
+      title: `${preset.label} [${preset.difficultyLabel}]`,
+      hintText: preset.hintText,
+      lockPowerAndSpin: preset.mode === 'second_aim_only',
+      fixedCueStopPos: preset.fixedCueStopPos,
+    });
+  };
+
+  const triggerCardAnim = (item: (typeof CARD_ANIM_TESTS)[number]) => {
+    setPendingShot(undefined);
+    setPhase(item.animType === 'selby_snooker_defense' ? 'SELBY_DEFENSE_ANIM' : 'BATTLE_CARD');
+    setLastAnim({
+      id: `anim_${Date.now()}`,
+      animType: item.animType,
+      ballColor: 'red',
+      popupText: item.popup,
+      subText: item.label,
+      isCrit: item.crit,
+      targetEscapePresetId: 'selby_escape_1',
+    });
+  };
+
+  const handleShotComplete = useCallback(
+    (result: PhysicsShotResult) => {
+      pushLog('onShotComplete', result);
+
+      // 如果开启了「塞尔比未进自动串联」，失手后自动接塞尔比做斯诺克防守演出 → 切到物理解球！
+      if (
+        selbyAutoChain &&
+        result.mode === 'finisher_shot' &&
+        !result.potted &&
+        result.presetId?.startsWith('selby_fin_')
+      ) {
+        const escapePreset: 'selby_escape_1' | 'selby_escape_2' =
+          result.presetId === 'selby_fin_1' ? 'selby_escape_1' : 'selby_escape_2';
+        setPendingShot(undefined);
+        setPhase('SELBY_DEFENSE_ANIM');
+        setLastAnim({
+          id: `selby_def_${Date.now()}`,
+          animType: 'selby_snooker_defense',
+          targetEscapePresetId: escapePreset,
+          durationMs: 1300,
+        });
+      }
+    },
+    [pushLog, selbyAutoChain],
+  );
+
+  const handleAnimComplete = useCallback(
+    (animId: string) => {
+      pushLog('onAnimComplete', { animId });
+      if (lastAnim?.id === animId && lastAnim.animType === 'selby_snooker_defense' && selbyAutoChain) {
+        const escapeId = lastAnim.targetEscapePresetId ?? 'selby_escape_1';
+        loadPreset(escapeId);
+      }
+    },
+    [lastAnim, pushLog, selbyAutoChain],
+  );
+
+  return (
+    <div className="min-h-screen bg-[#0B131E] px-4 py-5 text-slate-100">
+      <div className="mx-auto max-w-7xl">
+        {/* 顶栏 */}
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[#E2B857]">
+              Midnight 147 · Member B Physics Workbench (`/?dev=table`)
+            </p>
+            <h1 className="text-xl font-bold text-white">
+              成员 B 球桌物理引擎与 12 套固定球型调试台
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
+              <input
+                type="checkbox"
+                checked={showDZoneDebug}
+                onChange={(e) => setShowDZoneDebug(e.target.checked)}
+                className="accent-[#E2B857]"
+              />
+              <span>显示 D 区 3 分区</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
+              <input
+                type="checkbox"
+                checked={selbyAutoChain}
+                onChange={(e) => setSelbyAutoChain(e.target.checked)}
+                className="accent-[#E2B857]"
+              />
+              <span>塞尔比失手自动连播防守→解球</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setResetNonce((n) => n + 1)}
+              className="rounded border border-emerald-500/50 bg-emerald-950/60 px-3 py-1.5 font-semibold text-emerald-300 hover:bg-emerald-900/60"
+            >
+              重摆本杆
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !muted;
+                setMuted(next);
+                soundManager.setMuted(next);
+              }}
+              className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-300 hover:bg-slate-800"
+            >
+              {muted ? '已静音' : '音效开启'}
+            </button>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]">
+          {/* 左侧：球桌组件 + 快捷场景切换 */}
+          <div className="flex flex-col gap-4">
+            <TableStage
+              phase={phase}
+              redsLeft={6}
+              tableTagLabels={['近袋直球', '长台机会']}
+              lastAnim={lastAnim}
+              pendingShot={pendingShot}
+              onAnimComplete={handleAnimComplete}
+              onShotComplete={handleShotComplete}
+              showDZoneDebug={showDZoneDebug}
+              resetNonce={resetNonce}
+            />
+
+            {/* 场景快速切换面板 */}
+            <section className="rounded-xl border border-slate-800 bg-[#0F1926] p-3.5">
+              <div className="mb-2 text-xs font-bold text-[#E2B857]">1. 开局 & 12 套固定物理球型</div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={loadBreakMode}
+                  className={`rounded px-2.5 py-1.5 text-xs font-semibold transition ${
+                    pendingShot?.mode === 'break_free'
+                      ? 'bg-[#E2B857] text-slate-950'
+                      : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  先手 D 区开球 (6分支)
+                </button>
+                {PRESET_LIST.map((id) => {
+                  const p = FIXED_SHOT_PRESETS[id];
+                  const active = pendingShot?.presetId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => loadPreset(id)}
+                      className={`rounded px-2.5 py-1.5 text-xs transition ${
+                        active
+                          ? 'bg-[#E2B857] font-bold text-slate-950'
+                          : id.startsWith('selby_')
+                            ? 'bg-rose-950/60 text-rose-200 hover:bg-rose-900/60'
+                            : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mb-2 mt-4 text-xs font-bold text-[#38BDF8]">
+                2. 卡牌对战脚本演出 & 塞尔比防守过场
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {CARD_ANIM_TESTS.map((item) => (
+                  <button
+                    key={item.animType}
+                    type="button"
+                    onClick={() => triggerCardAnim(item)}
+                    className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200 hover:border-[#38BDF8] hover:text-[#38BDF8]"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          {/* 右侧：实时回调契约 JSON 观察窗 */}
+          <aside className="flex flex-col rounded-xl border border-slate-800 bg-[#0D1622] p-3.5">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-bold text-[#E2B857]">
+                契约回调日志（A/B 联调校验）
+              </span>
+              <button
+                type="button"
+                onClick={() => setLogs([])}
+                className="text-[11px] text-slate-400 hover:text-white"
+              >
+                清空
+              </button>
+            </div>
+
+            <div className="flex max-h-[640px] flex-1 flex-col gap-2 overflow-y-auto pr-1 font-mono text-[11px]">
+              {logs.length === 0 ? (
+                <div className="rounded border border-dashed border-slate-700 p-4 text-center text-slate-500">
+                  打出一杆后，这里会实时打印传给成员 A 的 PhysicsShotResult / onAnimComplete 契约对象。
+                </div>
+              ) : (
+                logs.map((entry, idx) => (
+                  <div
+                    key={`${entry.time}_${idx}`}
+                    className="rounded-lg border border-slate-700/80 bg-[#091019] p-2.5"
+                  >
+                    <div className="mb-1 flex items-center justify-between text-[10px]">
+                      <span className="font-bold text-emerald-400">{entry.tag}</span>
+                      <span className="text-slate-500">{entry.time}</span>
+                    </div>
+                    <pre className="whitespace-pre-wrap break-all text-slate-200">
+                      {JSON.stringify(entry.payload, null, 2)}
+                    </pre>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  );
+}
