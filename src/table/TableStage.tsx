@@ -271,12 +271,12 @@ export function TableStage({
     if (pendingShot || activeScriptRef.current) return;
     const specs: Array<{ id: string; color: BallColor | 'cue'; x: number; y: number }> = [
       { id: 'cue', color: 'cue', ...normToWorld(0.32, 0.52) },
-      { id: 'green', color: 'green', x: BAULK_X, y: D_CENTER_Y - D_RADIUS },
-      { id: 'brown', color: 'brown', x: BAULK_X, y: D_CENTER_Y },
-      { id: 'yellow', color: 'yellow', x: BAULK_X, y: D_CENTER_Y + D_RADIUS },
-      { id: 'blue', color: 'blue', ...normToWorld(0.50, 0.50) },
-      { id: 'pink', color: 'pink', ...normToWorld(0.70, 0.50) },
-      { id: 'black', color: 'black', ...normToWorld(0.88, 0.50) },
+      { id: 'green', color: 'green', ...normToWorld(OFFICIAL_COLOR_SPOTS.green.x, OFFICIAL_COLOR_SPOTS.green.y) },
+      { id: 'brown', color: 'brown', ...normToWorld(OFFICIAL_COLOR_SPOTS.brown.x, OFFICIAL_COLOR_SPOTS.brown.y) },
+      { id: 'yellow', color: 'yellow', ...normToWorld(OFFICIAL_COLOR_SPOTS.yellow.x, OFFICIAL_COLOR_SPOTS.yellow.y) },
+      { id: 'blue', color: 'blue', ...normToWorld(OFFICIAL_COLOR_SPOTS.blue.x, OFFICIAL_COLOR_SPOTS.blue.y) },
+      { id: 'pink', color: 'pink', ...normToWorld(OFFICIAL_COLOR_SPOTS.pink.x, OFFICIAL_COLOR_SPOTS.pink.y) },
+      { id: 'black', color: 'black', ...normToWorld(OFFICIAL_COLOR_SPOTS.black.x, OFFICIAL_COLOR_SPOTS.black.y) },
     ];
     const displayReds = Math.max(1, Math.min(6, redsLeft));
     for (let i = 0; i < displayReds; i++) {
@@ -1027,7 +1027,7 @@ export function TableStage({
     // 开球模式：仅允许在 D上区 / D下区 放置白球，不需要也不响应点击瞄准出杆（统一按空格出杆）
     if (isBreakMode) {
       if (
-        Math.hypot(pt.x - cue.x, pt.y - cue.y) <= BALL_RADIUS * 3 ||
+        Math.hypot(pt.x - cue.x, pt.y - cue.y) <= Math.max(24, BALL_RADIUS * 4) ||
         isPointNearDZone(pt.x, pt.y, 28)
       ) {
         draggingCueRef.current = true;

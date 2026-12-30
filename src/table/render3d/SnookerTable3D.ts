@@ -4,8 +4,11 @@ import {
   BALL_PALETTE,
   BALL_RADIUS,
   BAULK_X,
+  BAULK_X_NORM,
   D_CENTER_Y,
   D_RADIUS,
+  D_RADIUS_NORM,
+  OFFICIAL_COLOR_SPOTS,
   PLAY_AREA,
   POCKETS,
 } from '../physics/constants';
@@ -136,8 +139,9 @@ export class SnookerTable3D {
     const w = container.clientWidth || 960;
     const h = container.clientHeight || 540;
     const aspect = w / h;
-    const pixelH = 260;
-    const pixelW = Math.max(320, Math.round(pixelH * aspect));
+    // 适配 12ft×6ft 真比例小直径斯诺克球，采用 360px 像素高度：既有明显像素锯齿颗粒，又保证 22 颗球清晰锐利
+    const pixelH = 360;
+    const pixelW = Math.max(480, Math.round(pixelH * aspect));
     this.renderer.setSize(pixelW, pixelH, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -235,8 +239,8 @@ export class SnookerTable3D {
     const w = this.container.clientWidth || 960;
     const h = this.container.clientHeight || 540;
     const aspect = w / h;
-    const pixelH = 260;
-    const pixelW = Math.max(320, Math.round(pixelH * aspect));
+    const pixelH = 360;
+    const pixelW = Math.max(480, Math.round(pixelH * aspect));
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(pixelW, pixelH, false);
@@ -566,19 +570,19 @@ export class SnookerTable3D {
         : state.cameraMode;
 
     if (effectiveMode === 'cue_3d' && cueBall) {
-      // 经典 3D-POOL 低视角跟杆机位：镜头悬在白球后上方，沿着出杆方向望去！
+      // 经典 3D-POOL 低视角跟杆机位（按 12ft 真实小球比例贴近白球后方）
       const cx = pxTo3DX(cueBall.x);
       const cz = pxTo3DZ(cueBall.y);
       const dirX = Math.cos(state.aimAngle);
       const dirZ = Math.sin(state.aimAngle);
 
-      const backDist = 2.65;
+      const backDist = 2.15;
       targetPos.set(
         THREE.MathUtils.clamp(cx - dirX * backDist, -6.2, 6.2),
-        1.42,
+        1.08,
         THREE.MathUtils.clamp(cz - dirZ * backDist, -4.4, 4.4),
       );
-      targetLook.set(cx + dirX * 2.2, 0.08, cz + dirZ * 2.2);
+      targetLook.set(cx + dirX * 2.2, 0.05, cz + dirZ * 2.2);
     } else if (effectiveMode === 'top_3d') {
       // 3D 垂直战术俯视（带轻微 3D 景深，看角度最准）
       targetPos.set(0, 7.35, 0.32);
@@ -683,10 +687,10 @@ export class SnookerTable3D {
       roughness: 0.92,
       metalness: 0.01,
     });
-    const cushionH = 0.165;
-    const cushionThick = 0.15;
-    const cornerGap = 0.30;
-    const midGap = 0.33;
+    const cushionH = 0.105;
+    const cushionThick = 0.125;
+    const cornerGap = 0.20;
+    const midGap = 0.23;
     const halfLongLen = FELT_W / 2 - cornerGap - midGap / 2;
 
     const addBox = (
@@ -753,8 +757,8 @@ export class SnookerTable3D {
       roughness: 0.78,
       metalness: 0.03,
     });
-    const railW = 0.28; // 英式斯诺克修长实木边（远比美式宽边秀气）
-    const railH = 0.22;
+    const railW = 0.24; // 英式 12ft 斯诺克修长实木边
+    const railH = 0.155;
     const outerW = FELT_W + cushionThick * 2 + railW * 2;
     const outerD = FELT_D + cushionThick * 2 + railW * 2;
 
@@ -793,11 +797,11 @@ export class SnookerTable3D {
     };
 
     // 上下四段修长实木边（在中袋处自然断开，装上老式暗古铜弯角护板）
-    const railLongHalf = FELT_W / 2 - 0.24;
-    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.08), topRailZ);
-    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.08, topRailZ);
-    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.08), botRailZ);
-    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.08, botRailZ);
+    const railLongHalf = FELT_W / 2 - 0.18;
+    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.06), topRailZ);
+    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.06, topRailZ);
+    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.06), botRailZ);
+    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.06, botRailZ);
 
     // 左右两段实木短边
     const railShortLen = FELT_D - 0.12;
@@ -851,8 +855,8 @@ export class SnookerTable3D {
       this.scene.add(liner);
 
       // 外侧木框处的复古暗古铜弧形护板（中空环形外包角，绝不遮挡袋洞，也绝无金色环）
-      const rInner = pr + 0.03;
-      const rOuter = pr + 0.24;
+      const rInner = pr + 0.02;
+      const rOuter = pr + 0.19;
       let angStart = 0;
       let angEnd = Math.PI;
       if (p.id === 'TL') {
@@ -950,12 +954,13 @@ export class SnookerTable3D {
       pivot.add(mesh);
     };
 
-    const tipStart = -BALL_R_3D - 0.02;
-    addSeg(0.024, 0.024, 0.028, tipStart - 0.014, '#38BDF8', 0.05); // 蓝巧粉皮头
-    addSeg(0.025, 0.026, 0.055, tipStart - 0.055, '#E2B857', 0.85); // 黄铜先角
-    addSeg(0.026, 0.042, 1.45, tipStart - 0.082 - 0.725, '#E6C28B', 0.04); // 枫木前节
-    addSeg(0.042, 0.058, 1.15, tipStart - 1.532 - 0.575, '#1D120C', 0.08); // 黑檀后把
-    addSeg(0.058, 0.059, 0.045, tipStart - 2.682 - 0.022, '#E2B857', 0.85); // 尾环
+    // 按 12ft 斯诺克真比例缩小球杆（58 英寸球杆 ≈ 3.45 单位，9.5mm 细皮头）
+    const tipStart = -BALL_R_3D - 0.015;
+    addSeg(0.013, 0.013, 0.022, tipStart - 0.011, '#38BDF8', 0.05); // 9.5mm 蓝巧粉皮头
+    addSeg(0.014, 0.015, 0.045, tipStart - 0.044, '#B88D44', 0.78); // 黄铜先角
+    addSeg(0.015, 0.026, 1.72, tipStart - 0.067 - 0.86, '#D9B680', 0.04); // 梣木前节
+    addSeg(0.026, 0.038, 1.38, tipStart - 1.787 - 0.69, '#1D120C', 0.08); // 黑檀后把
+    addSeg(0.038, 0.039, 0.035, tipStart - 3.167 - 0.017, '#A67D3B', 0.75); // 暗铜尾环
 
     stick.add(pivot);
     this.cueGroup.add(stick);
@@ -1027,10 +1032,10 @@ export class SnookerTable3D {
       }
     }
 
-    // 像素风格开球线与 D 区白线
-    const bx = Math.round(0.215 * 256);
+    // 严格按 12ft × 6ft 官方比例绘制开球线（20.64%）、D 区（半径 16.43%）与置球点（0.50 / 0.75 / 0.909）
+    const bx = Math.round(BAULK_X_NORM * 256);
     const dy = 64;
-    const dr = Math.round(0.19 * 128);
+    const dr = Math.round(D_RADIUS_NORM * 128);
 
     ctx.fillStyle = 'rgba(241, 245, 249, 0.55)';
     ctx.fillRect(bx, 0, 1, 128);
@@ -1041,8 +1046,8 @@ export class SnookerTable3D {
     ctx.arc(bx, dy, dr, Math.PI * 0.5, Math.PI * 1.5);
     ctx.stroke();
 
-    // 像素置球点
-    for (const nx of [0.5, 0.71, 0.91]) {
+    // 官方置球点（绿/棕/黄 + 蓝 0.50 / 粉 0.75 / 黑 0.909）
+    for (const nx of [OFFICIAL_COLOR_SPOTS.blue.x, OFFICIAL_COLOR_SPOTS.pink.x, OFFICIAL_COLOR_SPOTS.black.x]) {
       ctx.fillRect(Math.round(nx * 256) - 1, dy - 1, 2, 2);
     }
 

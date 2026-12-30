@@ -197,8 +197,8 @@ export const FIXED_SHOT_PRESETS: Record<FixedShotPresetId, FixedShotPreset> = {
     pocketAssist: 1.0,
     guideLength: 560,
     showCushionBounce: true,
-    // 白球在棕球(0.215, 0.50)后方，与红球(0.78, 0.26)三点共线，直线彻底被棕球封死！
-    cueBallNorm: { x: 0.125, y: 0.538 },
+    // 白球在官方棕球点(0.2064, 0.50)后方，与红球(0.78, 0.26)三点共线，直线彻底被棕球封死！
+    cueBallNorm: { x: 0.1605, y: 0.5192 },
     redsNorm: [{ id: 'red_1', x: 0.78, y: 0.26 }],
   },
   selby_escape_2: {
@@ -211,8 +211,8 @@ export const FIXED_SHOT_PRESETS: Record<FixedShotPresetId, FixedShotPreset> = {
     pocketAssist: 1.0,
     guideLength: 540,
     showCushionBounce: true,
-    // 白球在黄球(0.215, 0.69)后方，与红球(0.76, 0.72)三点共线，直线被黄球封死！
-    cueBallNorm: { x: 0.128, y: 0.685 },
+    // 白球在官方黄球点(0.2064, 0.6643)后方，与红球(0.76, 0.72)三点共线，直线被黄球封死！
+    cueBallNorm: { x: 0.1621, y: 0.6598 },
     redsNorm: [{ id: 'red_1', x: 0.76, y: 0.72 }],
   },
 };

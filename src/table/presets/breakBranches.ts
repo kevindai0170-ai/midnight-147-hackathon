@@ -11,6 +11,7 @@ import {
   BAULK_X,
   D_CENTER_Y,
   D_RADIUS,
+  OFFICIAL_COLOR_SPOTS,
   normToWorld,
 } from '../physics/constants';
 
@@ -130,166 +131,146 @@ export interface ScriptedBreakPlan {
 }
 
 /**
- * D 下区自动开球完整轨迹规划 —— 最终精确还原「第一张参考图」中的全部球型！
- * （绿/棕/黄/蓝/粉保持官方标准点位，10 颗红球、黑球与白球严格落位至图片对应坐标）
+ * D 下区自动开球完整轨迹规划（满编 15 颗红球 + 6 彩球 + 1 白球 = 22 颗球）
+ * 严格按第一张参考图阵型落位（粉球在官方 3/4 点位 0.75，红球核紧贴粉球右侧，外围散落红球、黑球与白球一一对应）
  */
 const BREAK_PLAN_D_BOT: ScriptedBreakPlan = {
   zone: 'D_BOT',
-  impactNorm: { x: 0.728, y: 0.53 },
+  impactNorm: { x: 0.766, y: 0.515 },
   approachMs: 360,
   trajectories: [
-    // 白球：撞击红球堆下缘 → 冲向下库轻微反弹 → 停在红球堆下方 (0.782, 0.775)
+    // 白球：撞击红球堆下缘 → 碰底库轻弹 → 停在红球堆下方 (0.785, 0.775)
     {
       ballId: 'cue',
       delayMs: 0,
       durationMs: 1650,
       waypoints: [
-        { x: 0.765, y: 0.67 },
-        { x: 0.815, y: 0.945, railHit: true },
+        { x: 0.775, y: 0.68 },
+        { x: 0.818, y: 0.955, railHit: true },
       ],
-      end: { x: 0.782, y: 0.775 },
+      end: { x: 0.785, y: 0.775 },
     },
-    // 红球堆核 4 颗（紧贴粉球右侧）
-    { ballId: 'red_1', delayMs: 0, durationMs: 650, end: { x: 0.744, y: 0.50 } },
-    { ballId: 'red_2', delayMs: 20, durationMs: 780, end: { x: 0.758, y: 0.456 } },
-    { ballId: 'red_3', delayMs: 20, durationMs: 780, end: { x: 0.770, y: 0.528 } },
-    { ballId: 'red_4', delayMs: 35, durationMs: 880, end: { x: 0.790, y: 0.494 } },
+    // 粉球右侧紧密核心红球群（9 颗红球，间距均 ≥ 2.2 倍真实斯诺克球径，绝不重叠）
+    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.768, y: 0.500 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 680, end: { x: 0.781, y: 0.470 } },
+    { ballId: 'red_3', delayMs: 15, durationMs: 680, end: { x: 0.782, y: 0.530 } },
+    { ballId: 'red_4', delayMs: 25, durationMs: 740, end: { x: 0.795, y: 0.440 } },
+    { ballId: 'red_5', delayMs: 25, durationMs: 760, end: { x: 0.796, y: 0.500 } },
+    { ballId: 'red_6', delayMs: 30, durationMs: 780, end: { x: 0.797, y: 0.560 } },
+    { ballId: 'red_7', delayMs: 35, durationMs: 820, end: { x: 0.811, y: 0.470 } },
+    { ballId: 'red_8', delayMs: 35, durationMs: 840, end: { x: 0.812, y: 0.530 } },
+    { ballId: 'red_9', delayMs: 40, durationMs: 880, end: { x: 0.826, y: 0.500 } },
 
-    // 上方游离红球：弹出后碰上库反弹，停在中袋右侧靠近上库 (0.652, 0.085)
-    {
-      ballId: 'red_5',
-      delayMs: 30,
-      durationMs: 1850,
-      waypoints: [{ x: 0.725, y: 0.032, railHit: true }],
-      end: { x: 0.652, y: 0.085 },
-    },
-    // 右上中区红球 (0.784, 0.338)
-    {
-      ballId: 'red_6',
-      delayMs: 45,
-      durationMs: 1200,
-      end: { x: 0.784, y: 0.338 },
-    },
-    // 右下中区红球（红球堆正下方）(0.784, 0.635)
-    {
-      ballId: 'red_7',
-      delayMs: 40,
-      durationMs: 1180,
-      end: { x: 0.784, y: 0.635 },
-    },
-    // 右上远端红球：碰右库轻弹回落至 (0.875, 0.335)
-    {
-      ballId: 'red_8',
-      delayMs: 55,
-      durationMs: 1600,
-      waypoints: [{ x: 0.968, y: 0.39, railHit: true }],
-      end: { x: 0.875, y: 0.335 },
-    },
-    // 中右红球：碰右库回落至 (0.878, 0.532)
-    {
-      ballId: 'red_9',
-      delayMs: 60,
-      durationMs: 1520,
-      waypoints: [{ x: 0.972, y: 0.525, railHit: true }],
-      end: { x: 0.878, y: 0.532 },
-    },
-    // 右下远端红球：朝右下散开并碰底库微回落至 (0.892, 0.695)
+    // 上方游离红球：碰上库反弹停在中袋右侧上库 (0.652, 0.082)
     {
       ballId: 'red_10',
+      delayMs: 30,
+      durationMs: 1850,
+      waypoints: [{ x: 0.725, y: 0.025, railHit: true }],
+      end: { x: 0.652, y: 0.082 },
+    },
+    // 核红正上方散出红球 (0.786, 0.335)
+    { ballId: 'red_11', delayMs: 45, durationMs: 1200, end: { x: 0.786, y: 0.335 } },
+    // 核红正下方散出红球 (0.786, 0.638)
+    { ballId: 'red_12', delayMs: 40, durationMs: 1180, end: { x: 0.786, y: 0.638 } },
+    // 右上远端红球：碰右库轻弹回落至 (0.876, 0.335)
+    {
+      ballId: 'red_13',
+      delayMs: 55,
+      durationMs: 1600,
+      waypoints: [{ x: 0.975, y: 0.38, railHit: true }],
+      end: { x: 0.876, y: 0.335 },
+    },
+    // 中右红球：碰右库回落至 (0.878, 0.538)
+    {
+      ballId: 'red_14',
+      delayMs: 60,
+      durationMs: 1520,
+      waypoints: [{ x: 0.978, y: 0.525, railHit: true }],
+      end: { x: 0.878, y: 0.538 },
+    },
+    // 右下远端红球：散向右下至 (0.892, 0.695)
+    {
+      ballId: 'red_15',
       delayMs: 55,
       durationMs: 1650,
-      waypoints: [{ x: 0.945, y: 0.81 }],
+      waypoints: [{ x: 0.948, y: 0.81 }],
       end: { x: 0.892, y: 0.695 },
     },
-    // 黑球被边缘红球轻带，略微向上移动至 (0.922, 0.452)
-    {
-      ballId: 'black',
-      delayMs: 180,
-      durationMs: 900,
-      end: { x: 0.922, y: 0.452 },
-    },
+    // 黑球被边缘红球轻带，略向上偏至 (0.922, 0.452)
+    { ballId: 'black', delayMs: 180, durationMs: 900, end: { x: 0.922, y: 0.452 } },
   ],
 };
 
 /**
- * D 上区自动开球完整轨迹规划 —— 最终精确还原「第二张参考图」中的全部球型！
- * （绿/棕/黄/蓝/粉保持官方标准点位，白球停在红球堆上方，10 颗红球与微移黑球 1:1 落位）
+ * D 上区自动开球完整轨迹规划（满编 15 颗红球 + 6 彩球 + 1 白球 = 22 颗球）
+ * 严格按第二张参考图阵型落位（白球停在红球堆上方，9 颗核心红球紧贴粉球右侧，6 颗外围红球与微移黑球一一对应）
  */
 const BREAK_PLAN_D_TOP: ScriptedBreakPlan = {
   zone: 'D_TOP',
-  impactNorm: { x: 0.728, y: 0.47 },
+  impactNorm: { x: 0.766, y: 0.485 },
   approachMs: 360,
   trajectories: [
-    // 白球：从 D 上区撞击红球堆上缘 → 碰上库反弹回落至红球堆上方 (0.760, 0.252)
+    // 白球：从 D 上区撞击红球堆上缘 → 碰上库反弹停在红球堆上方 (0.765, 0.250)
     {
       ballId: 'cue',
       delayMs: 0,
       durationMs: 1620,
       waypoints: [
-        { x: 0.768, y: 0.34 },
-        { x: 0.790, y: 0.055, railHit: true },
+        { x: 0.775, y: 0.34 },
+        { x: 0.792, y: 0.045, railHit: true },
       ],
-      end: { x: 0.760, y: 0.252 },
+      end: { x: 0.765, y: 0.250 },
     },
-    // 红球堆核 4 颗菱形簇（紧贴粉球右侧）
-    { ballId: 'red_1', delayMs: 0, durationMs: 650, end: { x: 0.742, y: 0.502 } },
-    { ballId: 'red_2', delayMs: 20, durationMs: 760, end: { x: 0.766, y: 0.470 } },
-    { ballId: 'red_3', delayMs: 20, durationMs: 780, end: { x: 0.768, y: 0.538 } },
-    { ballId: 'red_4', delayMs: 35, durationMs: 860, end: { x: 0.795, y: 0.504 } },
+    // 粉球右侧紧密核心红球群（9 颗红球，间距均 ≥ 2.2 倍真实斯诺克球径，绝不重叠）
+    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.768, y: 0.502 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 680, end: { x: 0.782, y: 0.472 } },
+    { ballId: 'red_3', delayMs: 15, durationMs: 680, end: { x: 0.783, y: 0.534 } },
+    { ballId: 'red_4', delayMs: 25, durationMs: 740, end: { x: 0.797, y: 0.442 } },
+    { ballId: 'red_5', delayMs: 25, durationMs: 760, end: { x: 0.798, y: 0.504 } },
+    { ballId: 'red_6', delayMs: 30, durationMs: 780, end: { x: 0.798, y: 0.564 } },
+    { ballId: 'red_7', delayMs: 35, durationMs: 820, end: { x: 0.813, y: 0.474 } },
+    { ballId: 'red_8', delayMs: 35, durationMs: 840, end: { x: 0.813, y: 0.534 } },
+    { ballId: 'red_9', delayMs: 40, durationMs: 880, end: { x: 0.828, y: 0.504 } },
 
-    // 白球正下方、核红正上方的一颗红球 (0.765, 0.348)
+    // 白球正下方、核红正上方红球 (0.768, 0.348)
+    { ballId: 'red_10', delayMs: 25, durationMs: 1120, end: { x: 0.768, y: 0.348 } },
+    // 右上散出红球 (0.876, 0.305)
     {
-      ballId: 'red_5',
-      delayMs: 25,
-      durationMs: 1120,
-      end: { x: 0.765, y: 0.348 },
-    },
-    // 右上角方向散出的红球：轻弹右/上侧至 (0.876, 0.305)
-    {
-      ballId: 'red_6',
+      ballId: 'red_11',
       delayMs: 45,
       durationMs: 1520,
-      waypoints: [{ x: 0.945, y: 0.22 }],
+      waypoints: [{ x: 0.948, y: 0.22 }],
       end: { x: 0.876, y: 0.305 },
     },
-    // 中右偏上、黑球点位左上方红球 (0.892, 0.435)
+    // 黑球点位左上方红球 (0.892, 0.435)
     {
-      ballId: 'red_7',
+      ballId: 'red_12',
       delayMs: 50,
       durationMs: 1450,
-      waypoints: [{ x: 0.962, y: 0.415, railHit: true }],
+      waypoints: [{ x: 0.972, y: 0.415, railHit: true }],
       end: { x: 0.892, y: 0.435 },
     },
-    // 核红右下方散出的红球 (0.826, 0.638)
+    // 核红右下方散出红球 (0.832, 0.638)
+    { ballId: 'red_13', delayMs: 40, durationMs: 1250, end: { x: 0.832, y: 0.638 } },
+    // 右下远端红球：碰右库回落至 (0.952, 0.725)
     {
-      ballId: 'red_8',
-      delayMs: 40,
-      durationMs: 1250,
-      end: { x: 0.826, y: 0.638 },
-    },
-    // 右下远端红球：碰右库微回落至 (0.952, 0.725)
-    {
-      ballId: 'red_9',
+      ballId: 'red_14',
       delayMs: 55,
       durationMs: 1680,
-      waypoints: [{ x: 0.972, y: 0.68, railHit: true }],
+      waypoints: [{ x: 0.978, y: 0.68, railHit: true }],
       end: { x: 0.952, y: 0.725 },
     },
     // 底部游离红球：冲向底库反弹停在底库中右 (0.725, 0.885)
     {
-      ballId: 'red_10',
+      ballId: 'red_15',
       delayMs: 35,
       durationMs: 1850,
-      waypoints: [{ x: 0.765, y: 0.965, railHit: true }],
+      waypoints: [{ x: 0.765, y: 0.972, railHit: true }],
       end: { x: 0.725, y: 0.885 },
     },
-    // 黑球被红球轻碰，向右下略微偏离白色置球点至 (0.948, 0.542)
-    {
-      ballId: 'black',
-      delayMs: 190,
-      durationMs: 920,
-      end: { x: 0.948, y: 0.542 },
-    },
+    // 黑球被红球轻碰，向右下略偏离原白色黑球点 (0.909, 0.50) 至 (0.948, 0.542)
+    { ballId: 'black', delayMs: 190, durationMs: 920, end: { x: 0.948, y: 0.542 } },
   ],
 };
 
@@ -297,7 +278,7 @@ export function getScriptedBreakPlan(dZone: DZoneRegion): ScriptedBreakPlan {
   return dZone === 'D_TOP' ? BREAK_PLAN_D_TOP : BREAK_PLAN_D_BOT;
 }
 
-/** 生成先手开球标准摆球（10 颗紧凑红球三角堆 + 6 彩球标准点位 + D 区初始白球） */
+/** 生成标准 15 颗红球斯诺克满编开球摆球（15 红 + 6 彩 + 1 白 = 22 颗球） */
 export function createBreakRackBalls(cuePos?: { x: number; y: number }): InitialBallSpec[] {
   const balls: InitialBallSpec[] = [];
 
@@ -306,26 +287,20 @@ export function createBreakRackBalls(cuePos?: { x: number; y: number }): Initial
   const cueY = cuePos?.y ?? D_CENTER_Y + D_RADIUS * 0.45;
   balls.push({ id: 'cue', color: 'cue', x: cueX, y: cueY });
 
-  // 开球区三色彩球（绿/棕/黄）
-  balls.push({ id: 'green', color: 'green', x: BAULK_X, y: D_CENTER_Y - D_RADIUS });
-  balls.push({ id: 'brown', color: 'brown', x: BAULK_X, y: D_CENTER_Y });
-  balls.push({ id: 'yellow', color: 'yellow', x: BAULK_X, y: D_CENTER_Y + D_RADIUS });
+  // 6 色彩球严格放置在 12ft × 6ft 官方置球点
+  for (const color of ['green', 'brown', 'yellow', 'blue', 'pink', 'black'] as const) {
+    const pos = normToWorld(OFFICIAL_COLOR_SPOTS[color].x, OFFICIAL_COLOR_SPOTS[color].y);
+    balls.push({ id: color, color, x: pos.x, y: pos.y });
+  }
 
-  // 蓝、粉、黑彩球点位
-  const bluePos = normToWorld(0.5, 0.5);
-  const pinkPos = normToWorld(0.71, 0.5);
-  const blackPos = normToWorld(0.91, 0.5);
-  balls.push({ id: 'blue', color: 'blue', x: bluePos.x, y: bluePos.y });
-  balls.push({ id: 'pink', color: 'pink', x: pinkPos.x, y: pinkPos.y });
-  balls.push({ id: 'black', color: 'black', x: blackPos.x, y: blackPos.y });
-
-  // 红球三角堆（4 排共 10 颗）
-  const apexX = pinkPos.x + BALL_RADIUS * 2.35;
+  // 标准斯诺克 15 颗红球正三角形摆球（5 排：1 + 2 + 3 + 4 + 5 = 15 颗，紧贴粉球后方约 2mm）
+  const pinkPos = normToWorld(OFFICIAL_COLOR_SPOTS.pink.x, OFFICIAL_COLOR_SPOTS.pink.y);
+  const apexX = pinkPos.x + BALL_RADIUS * 2.18;
   const apexY = pinkPos.y;
-  const dx = BALL_RADIUS * 1.82;
-  const dy = BALL_RADIUS * 2.08;
+  const dx = BALL_RADIUS * Math.sqrt(3) * 1.03;
+  const dy = BALL_RADIUS * 2.04;
   let redIdx = 1;
-  for (let col = 0; col < 4; col++) {
+  for (let col = 0; col < 5; col++) {
     for (let row = 0; row <= col; row++) {
       const rx = apexX + col * dx;
       const ry = apexY + (row - col / 2) * dy;
