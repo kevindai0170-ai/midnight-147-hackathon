@@ -212,22 +212,86 @@ const BREAK_PLAN_D_BOT: ScriptedBreakPlan = {
 };
 
 /**
- * 镜像辅助：生成 D 上区自动开球轨迹规划（待收到第二张图后可直接 1:1 替换坐标）
+ * D 上区自动开球完整轨迹规划 —— 最终精确还原「第二张参考图」中的全部球型！
+ * （绿/棕/黄/蓝/粉保持官方标准点位，白球停在红球堆上方，10 颗红球与微移黑球 1:1 落位）
  */
-function mirrorPlanVertically(plan: ScriptedBreakPlan): ScriptedBreakPlan {
-  return {
-    zone: 'D_TOP',
-    impactNorm: { x: plan.impactNorm.x, y: 1 - plan.impactNorm.y },
-    approachMs: plan.approachMs,
-    trajectories: plan.trajectories.map((tr) => ({
-      ...tr,
-      waypoints: tr.waypoints?.map((w) => ({ ...w, y: 1 - w.y })),
-      end: { x: tr.end.x, y: 1 - tr.end.y },
-    })),
-  };
-}
+const BREAK_PLAN_D_TOP: ScriptedBreakPlan = {
+  zone: 'D_TOP',
+  impactNorm: { x: 0.728, y: 0.47 },
+  approachMs: 360,
+  trajectories: [
+    // 白球：从 D 上区撞击红球堆上缘 → 碰上库反弹回落至红球堆上方 (0.760, 0.252)
+    {
+      ballId: 'cue',
+      delayMs: 0,
+      durationMs: 1620,
+      waypoints: [
+        { x: 0.768, y: 0.34 },
+        { x: 0.790, y: 0.055, railHit: true },
+      ],
+      end: { x: 0.760, y: 0.252 },
+    },
+    // 红球堆核 4 颗菱形簇（紧贴粉球右侧）
+    { ballId: 'red_1', delayMs: 0, durationMs: 650, end: { x: 0.742, y: 0.502 } },
+    { ballId: 'red_2', delayMs: 20, durationMs: 760, end: { x: 0.766, y: 0.470 } },
+    { ballId: 'red_3', delayMs: 20, durationMs: 780, end: { x: 0.768, y: 0.538 } },
+    { ballId: 'red_4', delayMs: 35, durationMs: 860, end: { x: 0.795, y: 0.504 } },
 
-const BREAK_PLAN_D_TOP: ScriptedBreakPlan = mirrorPlanVertically(BREAK_PLAN_D_BOT);
+    // 白球正下方、核红正上方的一颗红球 (0.765, 0.348)
+    {
+      ballId: 'red_5',
+      delayMs: 25,
+      durationMs: 1120,
+      end: { x: 0.765, y: 0.348 },
+    },
+    // 右上角方向散出的红球：轻弹右/上侧至 (0.876, 0.305)
+    {
+      ballId: 'red_6',
+      delayMs: 45,
+      durationMs: 1520,
+      waypoints: [{ x: 0.945, y: 0.22 }],
+      end: { x: 0.876, y: 0.305 },
+    },
+    // 中右偏上、黑球点位左上方红球 (0.892, 0.435)
+    {
+      ballId: 'red_7',
+      delayMs: 50,
+      durationMs: 1450,
+      waypoints: [{ x: 0.962, y: 0.415, railHit: true }],
+      end: { x: 0.892, y: 0.435 },
+    },
+    // 核红右下方散出的红球 (0.826, 0.638)
+    {
+      ballId: 'red_8',
+      delayMs: 40,
+      durationMs: 1250,
+      end: { x: 0.826, y: 0.638 },
+    },
+    // 右下远端红球：碰右库微回落至 (0.952, 0.725)
+    {
+      ballId: 'red_9',
+      delayMs: 55,
+      durationMs: 1680,
+      waypoints: [{ x: 0.972, y: 0.68, railHit: true }],
+      end: { x: 0.952, y: 0.725 },
+    },
+    // 底部游离红球：冲向底库反弹停在底库中右 (0.725, 0.885)
+    {
+      ballId: 'red_10',
+      delayMs: 35,
+      durationMs: 1850,
+      waypoints: [{ x: 0.765, y: 0.965, railHit: true }],
+      end: { x: 0.725, y: 0.885 },
+    },
+    // 黑球被红球轻碰，向右下略微偏离白色置球点至 (0.948, 0.542)
+    {
+      ballId: 'black',
+      delayMs: 190,
+      durationMs: 920,
+      end: { x: 0.948, y: 0.542 },
+    },
+  ],
+};
 
 export function getScriptedBreakPlan(dZone: DZoneRegion): ScriptedBreakPlan {
   return dZone === 'D_TOP' ? BREAK_PLAN_D_TOP : BREAK_PLAN_D_BOT;

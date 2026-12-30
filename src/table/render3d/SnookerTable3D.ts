@@ -676,16 +676,17 @@ export class SnookerTable3D {
     feltMesh.receiveShadow = true;
     this.scene.add(feltMesh);
 
-    // 3. 库边深绿橡胶缓冲条（避开 6 个袋口缺口）
+    // 3. 老旧英式斯诺克绿呢库边（带轻微粉笔灰磨损纹理 + 斯诺克特有的圆弧进袋口）
+    const cushionTex = this.createAgedCushionTexture();
     const cushionMat = new THREE.MeshStandardMaterial({
-      color: '#0B3F30',
-      roughness: 0.72,
-      metalness: 0.04,
+      map: cushionTex,
+      roughness: 0.92,
+      metalness: 0.01,
     });
-    const cushionH = 0.19;
-    const cushionThick = 0.16;
-    const cornerGap = 0.34;
-    const midGap = 0.36;
+    const cushionH = 0.165;
+    const cushionThick = 0.15;
+    const cornerGap = 0.30;
+    const midGap = 0.33;
     const halfLongLen = FELT_W / 2 - cornerGap - midGap / 2;
 
     const addBox = (
@@ -704,90 +705,194 @@ export class SnookerTable3D {
       this.scene.add(m);
     };
 
-    // 上下四段绿库边
-    const topZ = -FELT_D / 2 - cushionThick / 2 + 0.02;
-    const botZ = FELT_D / 2 + cushionThick / 2 - 0.02;
+    // 斯诺克圆弧袋口端头（取代美式球台的直切尖角）
+    const jawNoseGeo = new THREE.CylinderGeometry(cushionThick * 0.5, cushionThick * 0.5, cushionH, 10);
+    const addJawNose = (x: number, z: number) => {
+      const nose = new THREE.Mesh(jawNoseGeo, cushionMat);
+      nose.position.set(x, cushionH / 2, z);
+      nose.castShadow = true;
+      nose.receiveShadow = true;
+      this.scene.add(nose);
+    };
+
+    // 上下四段绿库边 + 圆弧袋口端头
+    const topZ = -FELT_D / 2 - cushionThick / 2 + 0.015;
+    const botZ = FELT_D / 2 + cushionThick / 2 - 0.015;
     const leftSegX = -FELT_W / 2 + cornerGap + halfLongLen / 2;
     const rightSegX = FELT_W / 2 - cornerGap - halfLongLen / 2;
-    addBox(halfLongLen, cushionH, cushionThick, leftSegX, cushionH / 2, topZ, cushionMat);
-    addBox(halfLongLen, cushionH, cushionThick, rightSegX, cushionH / 2, topZ, cushionMat);
-    addBox(halfLongLen, cushionH, cushionThick, leftSegX, cushionH / 2, botZ, cushionMat);
-    addBox(halfLongLen, cushionH, cushionThick, rightSegX, cushionH / 2, botZ, cushionMat);
+    const segLenInner = halfLongLen - cushionThick * 0.6;
 
-    // 左右两段绿库边
+    for (const zPos of [topZ, botZ]) {
+      addBox(segLenInner, cushionH, cushionThick, leftSegX, cushionH / 2, zPos, cushionMat);
+      addBox(segLenInner, cushionH, cushionThick, rightSegX, cushionH / 2, zPos, cushionMat);
+      addJawNose(leftSegX - segLenInner / 2, zPos);
+      addJawNose(leftSegX + segLenInner / 2, zPos);
+      addJawNose(rightSegX - segLenInner / 2, zPos);
+      addJawNose(rightSegX + segLenInner / 2, zPos);
+    }
+
+    // 左右两段绿库边 + 圆弧袋口端头
     const shortLen = FELT_D - cornerGap * 2;
-    addBox(cushionThick, cushionH, shortLen, -FELT_W / 2 - cushionThick / 2 + 0.02, cushionH / 2, 0, cushionMat);
-    addBox(cushionThick, cushionH, shortLen, FELT_W / 2 + cushionThick / 2 - 0.02, cushionH / 2, 0, cushionMat);
+    const shortInner = shortLen - cushionThick * 0.6;
+    const leftX = -FELT_W / 2 - cushionThick / 2 + 0.015;
+    const rightX = FELT_W / 2 + cushionThick / 2 - 0.015;
+    for (const xPos of [leftX, rightX]) {
+      addBox(cushionThick, cushionH, shortInner, xPos, cushionH / 2, 0, cushionMat);
+      addJawNose(xPos, -shortInner / 2);
+      addJawNose(xPos, shortInner / 2);
+    }
 
-    // 4. 宽厚实木红木外框 + 桌身底座
+    // 4. 老旧英式斯诺克木框（窄弧顶胡桃/深红木做旧库边，绝无美式宽平边与菱形瞄点！）
     const woodMat = new THREE.MeshStandardMaterial({
       map: this.createWoodTexture(),
-      roughness: 0.34,
-      metalness: 0.08,
+      roughness: 0.68,
+      metalness: 0.04,
     });
-    const railW = 0.44;
-    const railH = 0.28;
+    const darkTrimMat = new THREE.MeshStandardMaterial({
+      color: '#22130B',
+      roughness: 0.78,
+      metalness: 0.03,
+    });
+    const railW = 0.28; // 英式斯诺克修长实木边（远比美式宽边秀气）
+    const railH = 0.22;
     const outerW = FELT_W + cushionThick * 2 + railW * 2;
     const outerD = FELT_D + cushionThick * 2 + railW * 2;
 
-    // 上下红木长框
-    addBox(outerW, railH, railW, 0, railH / 2 - 0.02, -(FELT_D / 2 + cushionThick + railW / 2 - 0.02), woodMat);
-    addBox(outerW, railH, railW, 0, railH / 2 - 0.02, FELT_D / 2 + cushionThick + railW / 2 - 0.02, woodMat);
-    // 左右红木短框
-    addBox(railW, railH, outerD - railW * 2, -(FELT_W / 2 + cushionThick + railW / 2 - 0.02), railH / 2 - 0.02, 0, woodMat);
-    addBox(railW, railH, outerD - railW * 2, FELT_W / 2 + cushionThick + railW / 2 - 0.02, railH / 2 - 0.02, 0, woodMat);
+    const topRailZ = -(FELT_D / 2 + cushionThick + railW / 2 - 0.015);
+    const botRailZ = FELT_D / 2 + cushionThick + railW / 2 - 0.015;
+    const leftRailX = -(FELT_W / 2 + cushionThick + railW / 2 - 0.015);
+    const rightRailX = FELT_W / 2 + cushionThick + railW / 2 - 0.015;
 
-    // 桌底沉稳红木围板与四条桌腿
-    const apronMat = new THREE.MeshStandardMaterial({ color: '#271207', roughness: 0.55 });
-    addBox(outerW - 0.3, 0.52, outerD - 0.3, 0, -0.28, 0, apronMat);
-    for (const sx of [-1, 1]) {
+    // 弧顶修长木框（底层方梁 + 顶面圆弧收边，还原老式斯诺克扶手手感）
+    const addSnookerRailX = (len: number, x: number, z: number) => {
+      addBox(len, railH * 0.78, railW, x, railH * 0.36, z, woodMat);
+      const crown = new THREE.Mesh(
+        new THREE.CylinderGeometry(railW * 0.48, railW * 0.5, len, 8),
+        woodMat,
+      );
+      crown.rotation.z = Math.PI / 2;
+      crown.scale.set(0.32, 1, 1); // 扁圆拱顶（沿局部 X 即世界 Y 压扁）
+      crown.position.set(x, railH * 0.74, z);
+      crown.castShadow = true;
+      crown.receiveShadow = true;
+      this.scene.add(crown);
+    };
+
+    const addSnookerRailZ = (len: number, x: number, z: number) => {
+      addBox(railW, railH * 0.78, len, x, railH * 0.36, z, woodMat);
+      const crown = new THREE.Mesh(
+        new THREE.CylinderGeometry(railW * 0.48, railW * 0.5, len, 8),
+        woodMat,
+      );
+      crown.rotation.x = Math.PI / 2;
+      crown.scale.set(1, 1, 0.32);
+      crown.position.set(x, railH * 0.74, z);
+      crown.castShadow = true;
+      crown.receiveShadow = true;
+      this.scene.add(crown);
+    };
+
+    // 上下四段修长实木边（在中袋处自然断开，装上老式暗古铜弯角护板）
+    const railLongHalf = FELT_W / 2 - 0.24;
+    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.08), topRailZ);
+    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.08, topRailZ);
+    addSnookerRailX(railLongHalf, -(FELT_W / 4 + 0.08), botRailZ);
+    addSnookerRailX(railLongHalf, FELT_W / 4 + 0.08, botRailZ);
+
+    // 左右两段实木短边
+    const railShortLen = FELT_D - 0.12;
+    addSnookerRailZ(railShortLen, leftRailX, 0);
+    addSnookerRailZ(railShortLen, rightRailX, 0);
+
+    // 老旧深色暗槽压条（贴在木边与绿库交界处，增加年代层次感）
+    addBox(outerW - 0.5, 0.03, 0.04, 0, railH * 0.72, topZ - cushionThick * 0.48, darkTrimMat);
+    addBox(outerW - 0.5, 0.03, 0.04, 0, railH * 0.72, botZ + cushionThick * 0.48, darkTrimMat);
+    addBox(0.04, 0.03, outerD - 0.5, leftX - cushionThick * 0.48, railH * 0.72, 0, darkTrimMat);
+    addBox(0.04, 0.03, outerD - 0.5, rightX + cushionThick * 0.48, railH * 0.72, 0, darkTrimMat);
+
+    // 桌底深沉做旧暗红木围板与六条经典斯诺克粗木车花桌腿
+    const apronMat = new THREE.MeshStandardMaterial({ color: '#1E110A', roughness: 0.82 });
+    addBox(outerW - 0.28, 0.54, outerD - 0.28, 0, -0.29, 0, apronMat);
+    for (const lx of [-FELT_W * 0.42, 0, FELT_W * 0.42]) {
       for (const sz of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.9, 12), apronMat);
-        leg.position.set(sx * (FELT_W * 0.42), -0.75, sz * (FELT_D * 0.4));
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.13, 0.9, 10), apronMat);
+        leg.position.set(lx, -0.75, sz * (FELT_D * 0.42));
         this.scene.add(leg);
       }
     }
 
-    // 5. 六个深邃袋洞（纯暗色凹陷袋口，无金黄色圆环）
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: '#D4A548',
-      roughness: 0.24,
-      metalness: 0.88,
-    });
+    // 5. 六个深邃袋洞 + 复古氧化暗古铜外包护角（仅包在外侧木角，台面袋口绝无金色环）
     const holeMat = new THREE.MeshBasicMaterial({ color: '#030508' });
     const leatherMat = new THREE.MeshStandardMaterial({
-      color: '#161414',
-      roughness: 0.85,
-      metalness: 0.05,
+      color: '#191310',
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    const agedBronzeMat = new THREE.MeshStandardMaterial({
+      color: '#4E3D28',
+      roughness: 0.62,
+      metalness: 0.42,
     });
 
     for (const p of POCKETS) {
       const px = pxTo3DX(p.x);
       const pz = pxTo3DZ(p.y);
-      const pr = p.radius * WORLD_SCALE * 1.04;
+      const pr = p.radius * WORLD_SCALE * 1.02;
 
       // 深邃黑色袋洞（与台呢齐平向下凹陷）
-      const hole = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr * 0.86, 0.38, 28), holeMat);
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(pr, pr * 0.86, 0.38, 20), holeMat);
       hole.position.set(px, -0.185, pz);
       this.scene.add(hole);
 
-      // 袋洞内侧极细暗色哑光皮口边缘（贴合台面不外凸、无金色环）
-      const liner = new THREE.Mesh(new THREE.RingGeometry(pr * 0.96, pr * 1.06, 28), leatherMat);
+      // 袋洞内侧极细磨损暗皮口（无金色环）
+      const liner = new THREE.Mesh(new THREE.RingGeometry(pr * 0.95, pr * 1.06, 20), leatherMat);
       liner.rotation.x = -Math.PI / 2;
       liner.position.set(px, 0.004, pz);
       this.scene.add(liner);
-    }
 
-    // 6. 木框镶嵌铜菱形定位点
-    const diamondGeo = new THREE.BoxGeometry(0.075, 0.015, 0.075);
-    for (const frac of [0.16, 0.33, 0.67, 0.84]) {
-      const dx = (frac - 0.5) * FELT_W;
-      for (const zSign of [-1, 1]) {
-        const d = new THREE.Mesh(diamondGeo, brassMat);
-        d.rotation.y = Math.PI / 4;
-        d.position.set(dx, railH - 0.015, zSign * (FELT_D / 2 + cushionThick + railW * 0.5));
-        this.scene.add(d);
+      // 外侧木框处的复古暗古铜弧形护板（中空环形外包角，绝不遮挡袋洞，也绝无金色环）
+      const rInner = pr + 0.03;
+      const rOuter = pr + 0.24;
+      let angStart = 0;
+      let angEnd = Math.PI;
+      if (p.id === 'TL') {
+        angStart = Math.PI * 0.85;
+        angEnd = Math.PI * 1.65;
+      } else if (p.id === 'TR') {
+        angStart = Math.PI * 1.35;
+        angEnd = Math.PI * 2.15;
+      } else if (p.id === 'BR') {
+        angStart = -Math.PI * 0.15;
+        angEnd = Math.PI * 0.65;
+      } else if (p.id === 'BL') {
+        angStart = Math.PI * 0.35;
+        angEnd = Math.PI * 1.15;
+      } else if (p.id === 'TM') {
+        angStart = Math.PI * 1.1;
+        angEnd = Math.PI * 1.9;
+      } else {
+        angStart = Math.PI * 0.1;
+        angEnd = Math.PI * 0.9;
       }
+
+      const arcShape = new THREE.Shape();
+      arcShape.absarc(0, 0, rOuter, angStart, angEnd, false);
+      arcShape.absarc(0, 0, rInner, angEnd, angStart, true);
+      arcShape.closePath();
+
+      const plateGeo = new THREE.ExtrudeGeometry(arcShape, {
+        depth: railH * 0.82,
+        bevelEnabled: false,
+        curveSegments: 10,
+      });
+      // ExtrudeGeometry 沿 +Z 挤出；绕 X 旋转 +PI/2 后，原 2D (x, y) 映射到世界 (x, z)，挤出深度向下
+      plateGeo.rotateX(Math.PI / 2);
+
+      const plate = new THREE.Mesh(plateGeo, agedBronzeMat);
+      plate.position.set(px, railH * 0.84, pz);
+      plate.castShadow = true;
+      plate.receiveShadow = true;
+      this.scene.add(plate);
     }
   }
 
@@ -949,18 +1054,62 @@ export class SnookerTable3D {
     return tex;
   }
 
+  private createAgedCushionTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 32;
+    const ctx = c.getContext('2d')!;
+    const palette = ['#0B3D2E', '#093427', '#0E4836', '#082E22'];
+    for (let y = 0; y < 32; y += 2) {
+      for (let x = 0; x < 128; x += 2) {
+        const hash = (x * 13 + y * 29) % 17;
+        ctx.fillStyle = palette[hash % palette.length];
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    // 淡淡的老球厅巧克粉擦痕与磨损灰点
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.07)';
+    for (let i = 0; i < 45; i++) {
+      const x = (i * 37) % 124;
+      const y = (i * 19) % 28;
+      ctx.fillRect(x, y, 4, 2);
+    }
+    // 底部与顶部的做旧暗压边
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillRect(0, 0, 128, 3);
+    ctx.fillRect(0, 29, 128, 3);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private createWoodTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 32;
     const ctx = c.getContext('2d')!;
-    const palette = ['#4A2411', '#3E1C0C', '#592D16', '#331508'];
+    // 做旧深胡桃/陈年红木像素色板（沉稳、带岁月包浆与细微划痕，绝非崭新美式亮棕）
+    const palette = ['#2F1B12', '#26150E', '#3A2217', '#1E100A'];
     for (let y = 0; y < 32; y += 2) {
       for (let x = 0; x < 128; x += 4) {
-        const idx = (Math.floor(y / 4) + ((x * 7 + y * 3) % 5 === 0 ? 1 : 0)) % palette.length;
+        const wave = Math.floor(Math.sin((x + y * 2) * 0.12) * 1.5);
+        const idx = Math.abs(Math.floor(y / 4) + wave + ((x * 7 + y * 5) % 3 === 0 ? 1 : 0)) % palette.length;
         ctx.fillStyle = palette[idx];
         ctx.fillRect(x, y, 4, 2);
       }
+    }
+    // 老球台边缘细微磨损与深色包浆斑驳
+    for (let i = 0; i < 36; i++) {
+      const x = (i * 23) % 122;
+      const y = (i * 11) % 28;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(98, 66, 44, 0.28)' : 'rgba(10, 5, 3, 0.38)';
+      ctx.fillRect(x, y, i % 2 === 0 ? 6 : 3, 2);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.magFilter = THREE.NearestFilter;
