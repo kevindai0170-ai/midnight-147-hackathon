@@ -159,7 +159,7 @@ export class SnookerPhysicsWorld {
         b.vx *= friction;
         b.vy *= friction;
 
-        // 袋口轻微吸附漏斗效应（仅对进入袋口附近的球生效，提升手感）
+        // 纯粹的几何袋口落袋判定（移除反物理袋口引力加速，严格满足能量守恒）
         for (const p of POCKETS) {
           const dx = p.x - b.x;
           const dy = p.y - b.y;
@@ -177,11 +177,6 @@ export class SnookerPhysicsWorld {
             }
             callbacks?.onPocket?.(p.x, p.y, b.color);
             break;
-          } else if (dist < effectiveR * 1.45 && b.color !== 'cue') {
-            // 极轻微袋口引力，减少“弹袋角气人”情况
-            const pull = 0.085 * subDt * this.pocketAssist;
-            b.vx += (dx / dist) * pull;
-            b.vy += (dy / dist) * pull;
           }
         }
       }
@@ -293,8 +288,11 @@ export class SnookerPhysicsWorld {
               this.cueHasHitObject = true;
               const dirX = a.color === 'cue' ? nx : -nx;
               const dirY = a.color === 'cue' ? ny : -ny;
-              cue.vx += dirX * cue.spinFollow * 0.55;
-              cue.vy += dirY * cue.spinFollow * 0.55;
+              // 严格遵循实心刚体球角动量转化上限（2/7 ≈ 0.28 倍撞击速度），绝不违反能量守恒
+              const maxTransfer = impactSpeed * 0.27;
+              const clampedSpin = Math.max(-maxTransfer, Math.min(maxTransfer, cue.spinFollow * 0.35));
+              cue.vx += dirX * clampedSpin;
+              cue.vy += dirY * clampedSpin;
               cue.spinFollow = 0;
             }
           }

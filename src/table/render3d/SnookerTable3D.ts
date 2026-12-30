@@ -390,8 +390,9 @@ export class SnookerTable3D {
       }
     }
 
-    // 目标球脉动金环
-    if (targetBallForRing) {
+    // 目标球脉动金环（仅在单颗收官/特定残局球型时提示，满桌多红球对局不画多余光环）
+    const activeTargetCount = state.balls.filter((b) => b.isTarget && !b.potted).length;
+    if (targetBallForRing && activeTargetCount === 1) {
       this.targetRingMesh.visible = true;
       this.targetRingMesh.position.set(
         pxTo3DX(targetBallForRing.x),

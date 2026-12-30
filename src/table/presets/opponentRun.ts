@@ -148,16 +148,16 @@ export const OPPONENT_OPENING_BREAK_PLAN: ScriptedBreakPlan = {
       waypoints: [{ x: 0.68, y: 0.94, railHit: true }],
       end: { x: 0.44, y: 0.44 },
     },
-    // 10 颗核心红球微散在粉球右侧
-    { ballId: 'red_1', delayMs: 0, durationMs: 700, end: { x: 0.768, y: 0.500 } },
-    { ballId: 'red_2', delayMs: 15, durationMs: 760, end: { x: 0.782, y: 0.470 } },
-    { ballId: 'red_3', delayMs: 15, durationMs: 760, end: { x: 0.783, y: 0.532 } },
-    { ballId: 'red_4', delayMs: 25, durationMs: 840, end: { x: 0.797, y: 0.442 } },
-    { ballId: 'red_5', delayMs: 25, durationMs: 860, end: { x: 0.798, y: 0.502 } },
-    { ballId: 'red_6', delayMs: 30, durationMs: 880, end: { x: 0.798, y: 0.562 } },
-    { ballId: 'red_7', delayMs: 35, durationMs: 920, end: { x: 0.814, y: 0.472 } },
-    { ballId: 'red_8', delayMs: 35, durationMs: 940, end: { x: 0.814, y: 0.534 } },
-    { ballId: 'red_9', delayMs: 40, durationMs: 980, end: { x: 0.830, y: 0.502 } },
+    // 粉球右侧有机不规则散开的 9 颗核心红球（无规则网格）
+    { ballId: 'red_1', delayMs: 0, durationMs: 700, end: { x: 0.770, y: 0.494 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 780, end: { x: 0.786, y: 0.456 } },
+    { ballId: 'red_3', delayMs: 18, durationMs: 760, end: { x: 0.778, y: 0.538 } },
+    { ballId: 'red_4', delayMs: 26, durationMs: 850, end: { x: 0.806, y: 0.435 } },
+    { ballId: 'red_5', delayMs: 24, durationMs: 830, end: { x: 0.801, y: 0.492 } },
+    { ballId: 'red_6', delayMs: 30, durationMs: 880, end: { x: 0.799, y: 0.568 } },
+    { ballId: 'red_7', delayMs: 36, durationMs: 920, end: { x: 0.822, y: 0.470 } },
+    { ballId: 'red_8', delayMs: 40, durationMs: 950, end: { x: 0.818, y: 0.536 } },
+    { ballId: 'red_9', delayMs: 46, durationMs: 990, end: { x: 0.841, y: 0.504 } },
     // 漏给玩家的机会红球 red_10：停在右上中台极佳直线进攻位 (0.68, 0.26) 攻右上底袋！
     {
       ballId: 'red_10',

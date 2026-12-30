@@ -150,16 +150,16 @@ const BREAK_PLAN_D_BOT: ScriptedBreakPlan = {
       ],
       end: { x: 0.785, y: 0.775 },
     },
-    // 粉球右侧紧密核心红球群（9 颗红球，间距均 ≥ 2.2 倍真实斯诺克球径，绝不重叠）
-    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.768, y: 0.500 } },
-    { ballId: 'red_2', delayMs: 15, durationMs: 680, end: { x: 0.781, y: 0.470 } },
-    { ballId: 'red_3', delayMs: 15, durationMs: 680, end: { x: 0.782, y: 0.530 } },
-    { ballId: 'red_4', delayMs: 25, durationMs: 740, end: { x: 0.795, y: 0.440 } },
-    { ballId: 'red_5', delayMs: 25, durationMs: 760, end: { x: 0.796, y: 0.500 } },
-    { ballId: 'red_6', delayMs: 30, durationMs: 780, end: { x: 0.797, y: 0.560 } },
-    { ballId: 'red_7', delayMs: 35, durationMs: 820, end: { x: 0.811, y: 0.470 } },
-    { ballId: 'red_8', delayMs: 35, durationMs: 840, end: { x: 0.812, y: 0.530 } },
-    { ballId: 'red_9', delayMs: 40, durationMs: 880, end: { x: 0.826, y: 0.500 } },
+    // 粉球右侧自然散落的核心红球群（9 颗红球，打破规则网格、呈真实开球后的有机不规则聚散，间距均 ≥ 2.15 球径零重叠）
+    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.770, y: 0.492 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 700, end: { x: 0.785, y: 0.456 } },
+    { ballId: 'red_3', delayMs: 18, durationMs: 680, end: { x: 0.777, y: 0.538 } },
+    { ballId: 'red_4', delayMs: 28, durationMs: 790, end: { x: 0.806, y: 0.434 } },
+    { ballId: 'red_5', delayMs: 22, durationMs: 740, end: { x: 0.799, y: 0.489 } },
+    { ballId: 'red_6', delayMs: 32, durationMs: 820, end: { x: 0.798, y: 0.568 } },
+    { ballId: 'red_7', delayMs: 36, durationMs: 860, end: { x: 0.822, y: 0.468 } },
+    { ballId: 'red_8', delayMs: 40, durationMs: 890, end: { x: 0.816, y: 0.534 } },
+    { ballId: 'red_9', delayMs: 46, durationMs: 950, end: { x: 0.840, y: 0.506 } },
 
     // 上方游离红球：碰上库反弹停在中袋右侧上库 (0.652, 0.082)
     {
@@ -222,16 +222,16 @@ const BREAK_PLAN_D_TOP: ScriptedBreakPlan = {
       ],
       end: { x: 0.765, y: 0.250 },
     },
-    // 粉球右侧紧密核心红球群（9 颗红球，间距均 ≥ 2.2 倍真实斯诺克球径，绝不重叠）
-    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.768, y: 0.502 } },
-    { ballId: 'red_2', delayMs: 15, durationMs: 680, end: { x: 0.782, y: 0.472 } },
-    { ballId: 'red_3', delayMs: 15, durationMs: 680, end: { x: 0.783, y: 0.534 } },
-    { ballId: 'red_4', delayMs: 25, durationMs: 740, end: { x: 0.797, y: 0.442 } },
-    { ballId: 'red_5', delayMs: 25, durationMs: 760, end: { x: 0.798, y: 0.504 } },
-    { ballId: 'red_6', delayMs: 30, durationMs: 780, end: { x: 0.798, y: 0.564 } },
-    { ballId: 'red_7', delayMs: 35, durationMs: 820, end: { x: 0.813, y: 0.474 } },
-    { ballId: 'red_8', delayMs: 35, durationMs: 840, end: { x: 0.813, y: 0.534 } },
-    { ballId: 'red_9', delayMs: 40, durationMs: 880, end: { x: 0.828, y: 0.504 } },
+    // 粉球右侧自然散落的核心红球群（9 颗红球，有机不规则聚散，间距均 ≥ 2.15 球径零重叠）
+    { ballId: 'red_1', delayMs: 0, durationMs: 620, end: { x: 0.771, y: 0.509 } },
+    { ballId: 'red_2', delayMs: 15, durationMs: 700, end: { x: 0.780, y: 0.464 } },
+    { ballId: 'red_3', delayMs: 18, durationMs: 680, end: { x: 0.787, y: 0.546 } },
+    { ballId: 'red_4', delayMs: 28, durationMs: 790, end: { x: 0.805, y: 0.436 } },
+    { ballId: 'red_5', delayMs: 22, durationMs: 740, end: { x: 0.802, y: 0.512 } },
+    { ballId: 'red_6', delayMs: 32, durationMs: 820, end: { x: 0.795, y: 0.576 } },
+    { ballId: 'red_7', delayMs: 36, durationMs: 860, end: { x: 0.821, y: 0.476 } },
+    { ballId: 'red_8', delayMs: 40, durationMs: 890, end: { x: 0.819, y: 0.542 } },
+    { ballId: 'red_9', delayMs: 46, durationMs: 950, end: { x: 0.842, y: 0.496 } },
 
     // 白球正下方、核红正上方红球 (0.768, 0.348)
     { ballId: 'red_10', delayMs: 25, durationMs: 1120, end: { x: 0.768, y: 0.348 } },

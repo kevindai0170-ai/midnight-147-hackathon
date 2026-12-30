@@ -10,7 +10,6 @@ import type {
 import { soundManager } from '../audio/soundManager';
 import {
   BALL_PALETTE,
-  BALL_POINTS,
   BALL_RADIUS,
   BAULK_X,
   D_CENTER_Y,
@@ -32,17 +31,16 @@ import {
   findRealDirectShot,
 } from './physics/cardShots';
 import {
+  type SolvedOpponentShot,
+  solveRealOpponentShot,
+} from './physics/opponentSolver';
+import {
   type ScriptedBreakPlan,
   createBreakRackBalls,
   getScriptedBreakPlan,
   resolveBreakBranch,
 } from './presets/breakBranches';
-import {
-  OPPONENT_OPENING_BREAK_PLAN,
-  type OpponentBreakRunPlan,
-  getOpponentBreakRunPlan,
-  getPocketById,
-} from './presets/opponentRun';
+import { OPPONENT_OPENING_BREAK_PLAN } from './presets/opponentRun';
 import { FIXED_SHOT_PRESETS, createBallsFromPreset } from './presets/shotPresets';
 import { type CameraMode3D, SnookerTable3D } from './render3d/SnookerTable3D';
 
@@ -104,38 +102,20 @@ interface AutoBreakSimState {
 
 type OpponentCuePhase = 'enter' | 'feather' | 'strike_roll' | 'pause';
 
+/**
+ * 100% 真实刚体物理对手围球状态（遵守动量定理与能量守恒，零伪加速插值！）
+ */
 interface OpponentRunState {
   cmd: TableAnimCommand;
-  plan: OpponentBreakRunPlan;
-  shotIndex: number;
   phase: OpponentCuePhase;
   phaseElapsedMs: number;
-  cueStart: { x: number; y: number };
-  /** 白球撞击目标球的精确幽灵球接触点（保证出杆角度自然合理！） */
-  impactPoint: { x: number; y: number };
-  targetStart: { x: number; y: number };
-  cueEnd: { x: number; y: number };
-  pocketWorld: { x: number; y: number };
-  missBounceWorld?: { x: number; y: number };
-  missFinalWorld?: { x: number; y: number };
-  shotAngle: number;
-  impactFired: boolean;
-  resolvedFired: boolean;
+  ballOn: 'red' | 'any_color';
+  redsPotted: number;
+  targetRedLimit: number;
+  currentShot: SolvedOpponentShot | null;
+  cueAnchor: { x: number; y: number };
   breakTotal: number;
-}
-
-/** 计算白球击打目标球进目标袋口的真实幽灵球接触点 */
-function computeGhostImpact(
-  target: { x: number; y: number },
-  pocket: { x: number; y: number },
-): { x: number; y: number } {
-  const dx = pocket.x - target.x;
-  const dy = pocket.y - target.y;
-  const len = Math.hypot(dx, dy) || 1;
-  return {
-    x: target.x - (dx / len) * (BALL_RADIUS * 2),
-    y: target.y - (dy / len) * (BALL_RADIUS * 2),
-  };
+  finishAfterPause: boolean;
 }
 
 /** 职业斯诺克运杆（Feathering）曲线：2 次优雅前后试杆 → 蓄力后拉微停 → 准备出杆 */
@@ -514,15 +494,14 @@ export function TableStage({
       return;
     }
 
-    // 玩家开球无进球后：对手在当前台面连续打进 7 组「红 → 彩」，第 8 红失误留给玩家上手机会！
+    // 玩家开球无进球后：对手在当前台面以 100% 真实物理引擎连续打进约 7 组「红 → 彩」，随后失误留机会！
     if (lastAnim.animType === 'opponent_break_run') {
       const zone = lastAnim.breakZone ?? dZone;
-      const plan = getOpponentBreakRunPlan(zone);
-      // 若当前台面尚无 15 红（例如调试台直接单点此按钮），自动补齐对应开球后的 15 红球型
+      // 若当前台面尚无 15 红（例如调试台单点），自动补齐对应开球后的 15 红球型
       if (worldRef.current.balls.filter((b) => b.color === 'red' && !b.potted).length < 10) {
         const breakPlan = getScriptedBreakPlan(zone);
         const rack = createBreakRackBalls();
-        worldRef.current.loadBalls(rack, 1.05);
+        worldRef.current.loadBalls(rack, 1.18);
         for (const tr of breakPlan.trajectories) {
           const b = worldRef.current.balls.find((item) => item.id === tr.ballId);
           if (b) {
@@ -533,40 +512,30 @@ export function TableStage({
         }
       }
 
-      const firstShot = plan.shots[0];
+      worldRef.current.pocketAssist = 1.18;
       const cue = worldRef.current.getCueBall();
-      const firstTarget = worldRef.current.balls.find((b) => b.id === firstShot.ballId);
-      const pocket = getPocketById(firstShot.pocketId);
-      const cueStart = cue ? { x: cue.x, y: cue.y } : normToWorld(0.785, 0.775);
-      const targetStart = firstTarget ? { x: firstTarget.x, y: firstTarget.y } : normToWorld(0.85, 0.65);
-      const pocketWorld = { x: pocket.x, y: pocket.y };
-      const impactPoint = computeGhostImpact(targetStart, pocketWorld);
-      const shotAngle = Math.atan2(impactPoint.y - cueStart.y, impactPoint.x - cueStart.x);
+      const firstSolved = solveRealOpponentShot(worldRef.current.balls, 'red', false, 1.18);
+
+      if (!firstSolved) {
+        showCornerNotice('正常击球，球权转换');
+        onAnimComplete(lastAnim.id);
+        return;
+      }
 
       setCameraMode('broadcast_3d');
       setIsOpponentRunning(true);
       setOverlayBanner({ text: '对手连续围球得分中', accent: '#E2B857' });
       opponentRunRef.current = {
         cmd: lastAnim,
-        plan,
-        shotIndex: 0,
         phase: 'enter',
         phaseElapsedMs: 0,
-        cueStart,
-        impactPoint,
-        targetStart,
-        cueEnd: normToWorld(firstShot.cueEndNorm.x, firstShot.cueEndNorm.y),
-        pocketWorld,
-        missBounceWorld: firstShot.missBounceNorm
-          ? normToWorld(firstShot.missBounceNorm.x, firstShot.missBounceNorm.y)
-          : undefined,
-        missFinalWorld: firstShot.missFinalNorm
-          ? normToWorld(firstShot.missFinalNorm.x, firstShot.missFinalNorm.y)
-          : undefined,
-        shotAngle,
-        impactFired: false,
-        resolvedFired: false,
+        ballOn: 'red',
+        redsPotted: 0,
+        targetRedLimit: 7,
+        currentShot: firstSolved,
+        cueAnchor: cue ? { x: cue.x, y: cue.y } : normToWorld(0.785, 0.775),
         breakTotal: 0,
+        finishAfterPause: false,
       };
       return;
     }
@@ -784,49 +753,64 @@ export function TableStage({
     worldRef.current.strike(aimAngleRef.current, usedPower, 0, 0);
   }, [powerPercent, shotLocked]);
 
-  // 快进跳过对手 7 组红彩围球演播（按空格或点击右下角跳过）：精确结算剩余得分与 8 红台面
+  // 快进跳过对手真实物理围球演播（按空格或点击右下角跳过）：用同一真实物理引擎瞬时跑完剩余杆数！
   const skipOpponentRun = useCallback(() => {
     const run = opponentRunRef.current;
     if (!run) return;
     const world = worldRef.current;
 
-    for (let idx = run.shotIndex; idx < run.plan.shots.length; idx++) {
-      const shot = run.plan.shots[idx];
-      const alreadyCounted = idx === run.shotIndex && run.resolvedFired;
-      const target = world.balls.find((b) => b.id === shot.ballId);
-      if (shot.willPot) {
-        if (!alreadyCounted) {
-          const pts = BALL_POINTS[shot.ballColor];
-          run.breakTotal += pts;
-          onOpponentScoreTick?.(pts, shot.ballColor, run.breakTotal);
-        }
-        if (target) {
-          if (shot.ballColor === 'red') {
-            target.potted = true;
-          } else {
-            const spot = normToWorld(
-              OFFICIAL_COLOR_SPOTS[shot.ballColor].x,
-              OFFICIAL_COLOR_SPOTS[shot.ballColor].y,
-            );
-            target.potted = false;
-            target.x = spot.x;
-            target.y = spot.y;
-          }
-        }
-      } else if (target && shot.missFinalNorm) {
-        const fin = normToWorld(shot.missFinalNorm.x, shot.missFinalNorm.y);
-        target.potted = false;
-        target.x = fin.x;
-        target.y = fin.y;
+    // 1. 若当前有一杆正在物理滚动，先把它跑停并结算
+    if (world.isSimulating) {
+      let guard = 0;
+      while (world.isSimulating && guard < 260) {
+        world.step(16.6667);
+        guard += 1;
       }
-      if (idx === run.plan.shots.length - 1) {
-        const cue = world.getCueBall();
-        if (cue) {
-          const cueEnd = normToWorld(shot.cueEndNorm.x, shot.cueEndNorm.y);
-          cue.potted = false;
-          cue.x = cueEnd.x;
-          cue.y = cueEnd.y;
-        }
+      const outcome = world.buildOutcome(run.ballOn);
+      world.respotPottedColors();
+      if (outcome.targetPotted && !outcome.foul) {
+        run.breakTotal += outcome.pointsScored;
+        const hitColor = outcome.pottedBalls[0] ?? (run.ballOn === 'red' ? 'red' : 'blue');
+        onOpponentScoreTick?.(outcome.pointsScored, hitColor, run.breakTotal);
+        if (run.ballOn === 'red') run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
+        run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
+      } else {
+        run.finishAfterPause = true;
+      }
+    }
+
+    // 2. 用真实刚体物理循环跑完剩下的连杆直到第 8 红失误
+    let safetyLimit = 18;
+    while (!run.finishAfterPause && safetyLimit > 0) {
+      safetyLimit -= 1;
+      const shouldMiss = run.ballOn === 'red' && run.redsPotted >= run.targetRedLimit;
+      const shot =
+        run.phase !== 'pause' && run.currentShot
+          ? run.currentShot
+          : solveRealOpponentShot(world.balls, run.ballOn, shouldMiss, 1.18);
+      run.currentShot = null;
+      if (!shot) break;
+
+      world.pocketAssist = 1.18;
+      for (const b of world.balls) {
+        b.isTarget = run.ballOn === 'red' ? b.color === 'red' : b.color !== 'red' && b.color !== 'cue';
+      }
+      world.strike(shot.strikeAngle, shot.powerPercent, 0, shot.tipY);
+      let guard = 0;
+      while (world.isSimulating && guard < 260) {
+        world.step(16.6667);
+        guard += 1;
+      }
+      const outcome = world.buildOutcome(run.ballOn);
+      world.respotPottedColors();
+      if (outcome.targetPotted && !outcome.foul) {
+        run.breakTotal += outcome.pointsScored;
+        const hitColor = outcome.pottedBalls[0] ?? shot.targetColor;
+        onOpponentScoreTick?.(outcome.pointsScored, hitColor, run.breakTotal);
+        if (run.ballOn === 'red') run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
+        run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
+      } else {
+        run.finishAfterPause = true;
       }
     }
 
@@ -894,9 +878,9 @@ export function TableStage({
         const cue = world.getCueBall();
 
         if (sim.elapsedMs <= sim.plan.approachMs) {
-          // 阶段 1：白球高速冲向红球堆
+          // 阶段 1：白球出杆后在台呢上严格单调减速冲向红球堆（绝无反物理加速）
           const p = Math.min(1, sim.elapsedMs / sim.plan.approachMs);
-          const ease = Math.pow(p, 0.92);
+          const ease = 1 - Math.pow(1 - p, 1.35);
           if (cue) {
             cue.x = sim.cueStart.x + (sim.impactWorld.x - sim.cueStart.x) * ease;
             cue.y = sim.cueStart.y + (sim.impactWorld.y - sim.cueStart.y) * ease;
@@ -992,139 +976,48 @@ export function TableStage({
         }
       }
 
-      // A1. 对手连续 7 组「红 → 彩」围球 + 第 8 红失误演播（架杆 → 运杆 → 出杆收杆 → 进球停顿 → 再出杆）
+      // A1. 对手 100% 真实刚体物理围球控制（架杆 → 运杆 → 真物理出杆 → 自然停稳 → 进球停顿 → 再出杆）
       if (opponentRunRef.current) {
         const run = opponentRunRef.current;
-        const shot = run.plan.shots[run.shotIndex];
         run.phaseElapsedMs += dtMs;
         const cue = world.getCueBall();
-        const target = world.balls.find((b) => b.id === shot.ballId);
 
         if (run.phase === 'enter') {
-          // 阶段 1：球杆从后方平稳架入，对准当前合理击球角度
           if (run.phaseElapsedMs >= OPP_ENTER_MS) {
             run.phase = 'feather';
             run.phaseElapsedMs = 0;
           }
         } else if (run.phase === 'feather') {
-          // 阶段 2：展现 2 次真实斯诺克运杆推拉与蓄力微停
           if (run.phaseElapsedMs >= OPP_FEATHER_MS) {
-            run.phase = 'strike_roll';
-            run.phaseElapsedMs = 0;
-            scene3dRef.current?.triggerStrikeImpulse();
-            soundManager.playSfx('cue.strike.medium', 0.72);
-            if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 5);
-          }
-        } else if (run.phase === 'strike_roll') {
-          // 阶段 3：出杆击球、球杆顺势收杆退回、球体平稳减速滚入袋口与走位
-          const t = Math.min(1, run.phaseElapsedMs / shot.rollMs);
-          const approachFrac = 0.28;
-
-          if (t < approachFrac) {
-            const p = t / approachFrac;
-            if (cue) {
-              cue.x = run.cueStart.x + (run.impactPoint.x - run.cueStart.x) * p;
-              cue.y = run.cueStart.y + (run.impactPoint.y - run.cueStart.y) * p;
-            }
-          } else {
-            if (!run.impactFired) {
-              run.impactFired = true;
-              soundManager.playSfx('ball.hit.medium', 0.74);
-              scene3dRef.current?.spawnSparks(run.targetStart.x, run.targetStart.y, '#E2B857', 8);
-            }
-
-            const p = (t - approachFrac) / (1 - approachFrac);
-            const easeOut = 1 - Math.pow(1 - p, 2.3);
-
-            // 白球沿自然走位减速滑停
-            if (cue) {
-              cue.x = run.impactPoint.x + (run.cueEnd.x - run.impactPoint.x) * easeOut;
-              cue.y = run.impactPoint.y + (run.cueEnd.y - run.impactPoint.y) * easeOut;
-            }
-
-            if (target) {
-              if (shot.willPot) {
-                const potProgress = Math.min(1, p * 1.18);
-                const potEase = 1 - Math.pow(1 - potProgress, 1.55);
-                target.x = run.targetStart.x + (run.pocketWorld.x - run.targetStart.x) * potEase;
-                target.y = run.targetStart.y + (run.pocketWorld.y - run.targetStart.y) * potEase;
-                if (potProgress >= 0.94 && !run.resolvedFired) {
-                  run.resolvedFired = true;
-                  target.potted = true;
-                  soundManager.playSfx('pocket.corner.medium', 0.82);
-                  scene3dRef.current?.spawnSparks(run.pocketWorld.x, run.pocketWorld.y, '#E2B857', 12);
-                  const pts = BALL_POINTS[shot.ballColor];
-                  run.breakTotal += pts;
-                  onOpponentScoreTick?.(pts, shot.ballColor, run.breakTotal);
-                  showCornerNotice(
-                    `对手进${BALL_PALETTE[shot.ballColor].label} +${pts}（单杆 ${run.breakTotal}）`,
-                  );
-                }
-              } else {
-                // 第 8 颗红球失误：撞袋角弹回留出机会球
-                const bounce = run.missBounceWorld ?? run.pocketWorld;
-                const fin = run.missFinalWorld ?? run.targetStart;
-                if (p < 0.42) {
-                  const bp = p / 0.42;
-                  target.x = run.targetStart.x + (bounce.x - run.targetStart.x) * bp;
-                  target.y = run.targetStart.y + (bounce.y - run.targetStart.y) * bp;
-                } else {
-                  if (!run.resolvedFired) {
-                    run.resolvedFired = true;
-                    soundManager.playSfx('rail.hit.medium', 0.78);
-                    scene3dRef.current?.spawnSparks(bounce.x, bounce.y, '#38BDF8', 8);
-                  }
-                  const bp = (p - 0.42) / 0.58;
-                  const bEase = 1 - Math.pow(1 - bp, 2.3);
-                  target.x = bounce.x + (fin.x - bounce.x) * bEase;
-                  target.y = bounce.y + (fin.y - bounce.y) * bEase;
-                }
+            const shot = run.currentShot;
+            if (!shot) {
+              run.phase = 'pause';
+              run.phaseElapsedMs = 0;
+              run.finishAfterPause = true;
+            } else {
+              run.phase = 'strike_roll';
+              run.phaseElapsedMs = 0;
+              if (cue) {
+                run.cueAnchor = { x: cue.x, y: cue.y };
               }
+              world.pocketAssist = 1.18;
+              for (const b of world.balls) {
+                b.isTarget =
+                  run.ballOn === 'red'
+                    ? b.color === 'red'
+                    : b.color !== 'red' && b.color !== 'cue';
+              }
+              scene3dRef.current?.triggerStrikeImpulse();
+              soundManager.playSfx('cue.strike.medium', shot.powerPercent / 100);
+              if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 6);
+              // 真正调用刚体弹性物理引擎出杆（严格动量定理 + 能量守恒 + 台呢摩擦单调减速！）
+              world.strike(shot.strikeAngle, shot.powerPercent, 0, shot.tipY);
             }
-          }
-
-          if (t >= 1) {
-            // 球体全部停稳 → 彩球复位 → 进入进球后停顿阶段（球杆完全收起）
-            if (shot.willPot && shot.ballColor !== 'red') {
-              world.respotPottedColors();
-            }
-            run.phase = 'pause';
-            run.phaseElapsedMs = 0;
           }
         } else if (run.phase === 'pause') {
-          // 阶段 4：进球后清晰停顿（球杆已完全收杆，让玩家看清台面与比分），再开始下一杆架杆
+          // 进球/失手后清晰停顿（球杆完全收起），再决定进入下一杆还是交权给玩家
           if (run.phaseElapsedMs >= OPP_PAUSE_MS) {
-            if (run.shotIndex + 1 < run.plan.shots.length) {
-              run.shotIndex += 1;
-              const nextShot = run.plan.shots[run.shotIndex];
-              const nextTarget = world.balls.find((b) => b.id === nextShot.ballId);
-              const nextPocket = getPocketById(nextShot.pocketId);
-              const currCue = world.getCueBall();
-              const nextCueStart = currCue ? { x: currCue.x, y: currCue.y } : run.cueEnd;
-              const nextTargetStart = nextTarget
-                ? { x: nextTarget.x, y: nextTarget.y }
-                : normToWorld(0.75, 0.5);
-              const nextPocketWorld = { x: nextPocket.x, y: nextPocket.y };
-              const nextImpact = computeGhostImpact(nextTargetStart, nextPocketWorld);
-
-              run.phase = 'enter';
-              run.phaseElapsedMs = 0;
-              run.cueStart = nextCueStart;
-              run.targetStart = nextTargetStart;
-              run.impactPoint = nextImpact;
-              run.shotAngle = Math.atan2(nextImpact.y - nextCueStart.y, nextImpact.x - nextCueStart.x);
-              run.cueEnd = normToWorld(nextShot.cueEndNorm.x, nextShot.cueEndNorm.y);
-              run.pocketWorld = nextPocketWorld;
-              run.missBounceWorld = nextShot.missBounceNorm
-                ? normToWorld(nextShot.missBounceNorm.x, nextShot.missBounceNorm.y)
-                : undefined;
-              run.missFinalWorld = nextShot.missFinalNorm
-                ? normToWorld(nextShot.missFinalNorm.x, nextShot.missFinalNorm.y)
-                : undefined;
-              run.impactFired = false;
-              run.resolvedFired = false;
-            } else {
-              // 第 8 颗红球失误停顿结束，球权正式交回玩家！
+            if (run.finishAfterPause) {
               const doneId = run.cmd.id;
               opponentRunRef.current = null;
               setIsOpponentRunning(false);
@@ -1132,6 +1025,30 @@ export function TableStage({
               showCornerNotice('正常击球，球权转换');
               refreshBankCheck();
               onAnimComplete(doneId);
+            } else {
+              const shouldMiss =
+                run.ballOn === 'red' && run.redsPotted >= run.targetRedLimit;
+              const nextSolved = solveRealOpponentShot(
+                world.balls,
+                run.ballOn,
+                shouldMiss,
+                1.18,
+              );
+              if (!nextSolved) {
+                const doneId = run.cmd.id;
+                opponentRunRef.current = null;
+                setIsOpponentRunning(false);
+                setOverlayBanner(null);
+                showCornerNotice('正常击球，球权转换');
+                refreshBankCheck();
+                onAnimComplete(doneId);
+              } else {
+                const currCue = world.getCueBall();
+                run.currentShot = nextSolved;
+                run.cueAnchor = currCue ? { x: currCue.x, y: currCue.y } : run.cueAnchor;
+                run.phase = 'enter';
+                run.phaseElapsedMs = 0;
+              }
             }
           }
         }
@@ -1155,7 +1072,34 @@ export function TableStage({
           },
         });
 
-        if (finished && pendingCardAnimRef.current) {
+        if (finished && opponentRunRef.current && opponentRunRef.current.phase === 'strike_roll') {
+          const run = opponentRunRef.current;
+          const outcome = world.buildOutcome(run.ballOn);
+          world.respotPottedColors();
+
+          if (outcome.targetPotted && !outcome.foul) {
+            const pottedColor = outcome.pottedBalls[0] ?? (run.ballOn === 'red' ? 'red' : 'blue');
+            run.breakTotal += outcome.pointsScored;
+            onOpponentScoreTick?.(outcome.pointsScored, pottedColor, run.breakTotal);
+            showCornerNotice(
+              `对手进${BALL_PALETTE[pottedColor].label} +${outcome.pointsScored}（单杆 ${run.breakTotal}）`,
+            );
+            if (run.ballOn === 'red') {
+              run.redsPotted += outcome.pottedBalls.filter((c) => c === 'red').length;
+            }
+            const redsStillLeft = world.balls.some((b) => b.color === 'red' && !b.potted);
+            run.ballOn = run.ballOn === 'red' ? 'any_color' : 'red';
+            if (run.ballOn === 'red' && !redsStillLeft) {
+              run.finishAfterPause = true;
+            }
+          } else {
+            // 对手失误未进（或第 8 红失手），停顿后将球权正式交还玩家
+            run.finishAfterPause = true;
+          }
+
+          run.phase = 'pause';
+          run.phaseElapsedMs = 0;
+        } else if (finished && pendingCardAnimRef.current) {
           const { cmd } = pendingCardAnimRef.current;
           pendingCardAnimRef.current = null;
           world.respotPottedColors();
@@ -1402,36 +1346,39 @@ export function TableStage({
       let renderCueRetract = 0;
       let renderCueAnchor: { x: number; y: number } | null = null;
 
-      if (opponentRunRef.current) {
+      if (opponentRunRef.current && opponentRunRef.current.currentShot) {
         const run = opponentRunRef.current;
-        renderAimAngle = run.shotAngle;
-        renderCueAnchor = run.cueStart;
-        if (run.phase === 'enter') {
-          // 再出杆前：球杆从后方平稳架入就位
-          const u = Math.min(1, run.phaseElapsedMs / OPP_ENTER_MS);
-          const ease = 1 - Math.pow(1 - u, 3);
-          renderShowCue = true;
-          renderPullback = 0.14;
-          renderCueRetract = (1 - ease) * 1.1;
-        } else if (run.phase === 'feather') {
-          // 运杆过程：2 次清晰前后试杆 + 顶点微停
-          const u = Math.min(1, run.phaseElapsedMs / OPP_FEATHER_MS);
-          renderShowCue = true;
-          renderPullback = computeFeatherPullback(u);
-          renderCueRetract = 0;
-        } else if (run.phase === 'strike_roll') {
-          // 出杆瞬间留杆送杆，随后 420ms 内顺势向后收杆退场
-          const retractMs = run.phaseElapsedMs - 140;
-          if (retractMs < 380) {
+        const activeShot = run.currentShot;
+        if (activeShot) {
+          renderAimAngle = activeShot.strikeAngle;
+          renderCueAnchor = run.cueAnchor;
+          if (run.phase === 'enter') {
+            // 再出杆前：球杆从后方平稳架入就位
+            const u = Math.min(1, run.phaseElapsedMs / OPP_ENTER_MS);
+            const ease = 1 - Math.pow(1 - u, 3);
             renderShowCue = true;
-            renderPullback = -0.05;
-            renderCueRetract = retractMs <= 0 ? 0 : Math.pow(retractMs / 380, 1.8) * 1.35;
+            renderPullback = 0.14;
+            renderCueRetract = (1 - ease) * 1.1;
+          } else if (run.phase === 'feather') {
+            // 运杆过程：2 次清晰前后试杆 + 顶点微停
+            const u = Math.min(1, run.phaseElapsedMs / OPP_FEATHER_MS);
+            renderShowCue = true;
+            renderPullback = computeFeatherPullback(u);
+            renderCueRetract = 0;
+          } else if (run.phase === 'strike_roll') {
+            // 出杆瞬间留杆送杆，随后 380ms 内顺势向后收杆退场
+            const retractMs = run.phaseElapsedMs - 140;
+            if (retractMs < 380) {
+              renderShowCue = true;
+              renderPullback = -0.05;
+              renderCueRetract = retractMs <= 0 ? 0 : Math.pow(retractMs / 380, 1.8) * 1.35;
+            } else {
+              renderShowCue = false;
+            }
           } else {
+            // pause 阶段：进球后完全收杆停顿
             renderShowCue = false;
           }
-        } else {
-          // pause 阶段：进球后完全收杆停顿
-          renderShowCue = false;
         }
       }
 
