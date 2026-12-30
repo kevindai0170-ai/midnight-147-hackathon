@@ -871,41 +871,41 @@ export function TableStage({
       >
         <div ref={mountRef} className="h-full w-full" />
 
-        {/* 左下角裁判/球权状态提示（无框纯文字） */}
+        {/* 左下角裁判/球权状态提示（无框细体纯文字） */}
         {cornerNotice && (
-          <div className="pointer-events-none absolute bottom-3 left-4 text-sm font-semibold tracking-wide text-slate-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+          <div className="pointer-events-none absolute bottom-3 left-4 text-sm font-light tracking-wider text-slate-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
             {cornerNotice.text}
           </div>
         )}
 
-        {/* 3D 跟杆模式操作轻提示（无框纯文字） */}
+        {/* 3D 跟杆模式操作轻提示（无框细体纯文字） */}
         {isPhysicsInteractive && !shotLocked && cameraMode === 'cue_3d' && !isBreakMode && (
-          <div className="pointer-events-none absolute right-4 bottom-3 text-xs font-medium text-[#E2B857] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+          <div className="pointer-events-none absolute right-4 bottom-3 text-xs font-light tracking-wide text-[#E2B857]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
             按住左右拖动旋转瞄准（Shift / ← → 精调） · 空格或点「出杆」击球
           </div>
         )}
 
-        {/* 过场状态提示（无框纯文字） */}
+        {/* 过场状态提示（无框细体纯文字） */}
         {overlayBanner && (
           <div
-            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 text-sm font-bold tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]"
+            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 text-sm font-light tracking-wider drop-shadow-[0_1px_5px_rgba(0,0,0,0.9)]"
             style={{ color: overlayBanner.accent }}
           >
             {overlayBanner.text}
           </div>
         )}
 
-        {/* 结算飘字（无框纯文字） */}
+        {/* 结算飘字（无框细体纯文字） */}
         {toast && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center justify-center px-4 text-center">
             <div
-              className="text-2xl font-black tracking-wide drop-shadow-[0_3px_10px_rgba(0,0,0,0.95)]"
+              className="text-2xl font-light tracking-widest drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]"
               style={{ color: toast.color }}
             >
               {toast.title}
             </div>
             {toast.subtitle && (
-              <div className="mt-1 text-xs font-semibold text-slate-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+              <div className="mt-1 text-xs font-light tracking-wide text-slate-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
                 {toast.subtitle}
               </div>
             )}
