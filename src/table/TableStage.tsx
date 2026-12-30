@@ -871,44 +871,44 @@ export function TableStage({
       >
         <div ref={mountRef} className="h-full w-full" />
 
-        {/* 左下角裁判/球权状态提示 */}
+        {/* 左下角裁判/球权状态提示（无框纯文字） */}
         {cornerNotice && (
-          <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-slate-600/80 bg-[#0B131E]/90 px-3.5 py-2 text-sm font-semibold tracking-wide text-slate-100 shadow-lg backdrop-blur">
+          <div className="pointer-events-none absolute bottom-3 left-4 text-sm font-semibold tracking-wide text-slate-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
             {cornerNotice.text}
           </div>
         )}
 
-        {/* 3D 跟杆模式操作轻提示 */}
+        {/* 3D 跟杆模式操作轻提示（无框纯文字） */}
         {isPhysicsInteractive && !shotLocked && cameraMode === 'cue_3d' && !isBreakMode && (
-          <div className="pointer-events-none absolute right-3 bottom-3 rounded-full border border-[#E2B857]/40 bg-[#0B131E]/85 px-4 py-1 text-xs text-[#E2B857] backdrop-blur">
-            3D 跟杆视角：按住左右拖动旋转瞄准（Shift / ← → 精调） · 按 <strong>空格</strong> 或点右下角 <strong>出杆</strong>
+          <div className="pointer-events-none absolute right-4 bottom-3 text-xs font-medium text-[#E2B857] drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+            按住左右拖动旋转瞄准（Shift / ← → 精调） · 空格或点「出杆」击球
           </div>
         )}
 
-        {/* 过场状态横幅 */}
+        {/* 过场状态提示（无框纯文字） */}
         {overlayBanner && (
           <div
-            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-lg border bg-[#0B131E]/90 px-5 py-2 text-sm font-bold text-white shadow-xl backdrop-blur"
-            style={{ borderColor: overlayBanner.accent }}
+            className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 text-sm font-bold tracking-wide drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]"
+            style={{ color: overlayBanner.accent }}
           >
             {overlayBanner.text}
           </div>
         )}
 
-        {/* 结算飘字 Toast */}
+        {/* 结算飘字（无框纯文字） */}
         {toast && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 flex flex-col items-center justify-center px-4 text-center">
             <div
-              className="rounded-xl border border-white/15 bg-[#0B131E]/90 px-6 py-3 shadow-2xl backdrop-blur"
-              style={{ borderColor: toast.color }}
+              className="text-2xl font-black tracking-wide drop-shadow-[0_3px_10px_rgba(0,0,0,0.95)]"
+              style={{ color: toast.color }}
             >
-              <div className="text-2xl font-black tracking-wide" style={{ color: toast.color }}>
-                {toast.title}
-              </div>
-              {toast.subtitle && (
-                <div className="mt-1 text-xs font-medium text-slate-200">{toast.subtitle}</div>
-              )}
+              {toast.title}
             </div>
+            {toast.subtitle && (
+              <div className="mt-1 text-xs font-semibold text-slate-100 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+                {toast.subtitle}
+              </div>
+            )}
           </div>
         )}
       </div>
