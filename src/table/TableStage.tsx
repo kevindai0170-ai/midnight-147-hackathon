@@ -22,7 +22,7 @@ import {
   normToWorld,
   worldToNorm,
 } from './physics/constants';
-import { SnookerPhysicsWorld, computeAimGuide } from './physics/engine';
+import { SnookerPhysicsWorld } from './physics/engine';
 import {
   BREAK_BRANCH_TABLE,
   createBreakRackBalls,
@@ -68,18 +68,6 @@ interface ToastPopup {
   color: string;
 }
 
-const SPIN_LABELS: Record<string, string> = {
-  '-1,-1': '高左塞',
-  '0,-1': '高杆',
-  '1,-1': '高右塞',
-  '-1,0': '中左塞',
-  '0,0': '中杆',
-  '1,0': '中右塞',
-  '-1,1': '低左塞',
-  '0,1': '低杆',
-  '1,1': '低右塞',
-};
-
 const CAMERA_MODE_LABELS: Record<CameraMode3D, string> = {
   cue_3d: '3D 跟杆瞄准',
   broadcast_3d: '3D 斜俯视',
@@ -111,8 +99,6 @@ export function TableStage({
 
   const [cameraMode, setCameraMode] = useState<CameraMode3D>('broadcast_3d');
   const [powerPercent, setPowerPercent] = useState(55);
-  const [tipX, setTipX] = useState<number>(0);
-  const [tipY, setTipY] = useState<number>(0);
   const [dZone, setDZone] = useState<DZoneRegion>('D_MID');
   const [shotLocked, setShotLocked] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
@@ -203,10 +189,8 @@ export function TableStage({
       if (cue) setDZone(getDZoneRegion(cue.y));
       aimAngleRef.current = 0;
       setPowerPercent(68);
-      setTipX(0);
-      setTipY(0);
       setCameraMode('broadcast_3d');
-      setStatusBanner('先手开球：在 D 区拖动白球，调好力度与打点后点击台面或按空格出杆');
+      setStatusBanner('先手开球：在 D 区拖动白球，调整力度后瞄准出杆（3 分区 × 2 档力度 = 6 分支）');
       return;
     }
 
@@ -232,13 +216,9 @@ export function TableStage({
 
         if (pendingShot.lockPowerAndSpin) {
           setPowerPercent(preset.lockedPowerPercent ?? 58);
-          setTipX(0);
-          setTipY(0);
-          setStatusBanner('后手首杆（仅瞄准）：力度与打点已锁定 · 按住拖动旋转瞄准，空格或点「出杆」击球');
+          setStatusBanner('后手首杆（仅瞄准）：力度已锁定 · 按住拖动旋转瞄准，空格或点「出杆」击球');
         } else {
           setPowerPercent(preset.mode === 'selby_escape' ? 56 : 52);
-          setTipX(0);
-          setTipY(0);
           setStatusBanner(pendingShot.hintText || preset.hintText);
         }
       }
@@ -371,15 +351,13 @@ export function TableStage({
     const usedPower = req.lockPowerAndSpin
       ? (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.lockedPowerPercent ?? 58 : 58)
       : powerPercent;
-    const usedTipX = req.lockPowerAndSpin ? 0 : tipX;
-    const usedTipY = req.lockPowerAndSpin ? 0 : tipY;
     const usedDZone = getDZoneRegion(cue.y);
 
     strikeMetaRef.current = {
       dZone: usedDZone,
       powerPercent: usedPower,
-      tipX: usedTipX,
-      tipY: usedTipY,
+      tipX: 0,
+      tipY: 0,
     };
 
     setShotLocked(true);
@@ -388,8 +366,8 @@ export function TableStage({
     if (usedPower >= 70) shakeRef.current = 1.0;
     scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
 
-    worldRef.current.strike(aimAngleRef.current, usedPower, usedTipX, usedTipY);
-  }, [powerPercent, shotLocked, tipX, tipY]);
+    worldRef.current.strike(aimAngleRef.current, usedPower, 0, 0);
+  }, [powerPercent, shotLocked]);
 
   // 键盘快捷键（空格出杆、V 切换 3D 机位、←/→ 微调准星、↑/↓ 调力度）
   useEffect(() => {
@@ -709,15 +687,6 @@ export function TableStage({
           !activeScriptRef.current,
       );
 
-      const aimGuide = showCueAndAim
-        ? computeAimGuide(
-            world.balls,
-            aimAngleRef.current,
-            preset?.guideLength ?? 360,
-            Boolean(preset?.showCushionBounce),
-          )
-        : null;
-
       const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
       const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
 
@@ -727,14 +696,14 @@ export function TableStage({
           aimAngle: aimAngleRef.current,
           showCueAndAim,
           cuePullbackNorm: (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100,
-          aimGuide,
+          aimGuide: null,
           cameraMode: cameraModeRef.current,
           isSimulating: world.isSimulating || Boolean(activeScriptRef.current),
           isBreakMode,
           activeDZone: dZone,
           showDZoneDebug,
           fixedStopMarker,
-          showSnookerSightLine: Boolean(preset?.showCushionBounce && showCueAndAim),
+          showSnookerSightLine: false,
           shakeIntensity: shakeRef.current,
           timeSec: now / 1000,
         },
@@ -832,10 +801,8 @@ export function TableStage({
 
   const liveBreakPreview = useMemo(() => {
     if (!isBreakMode) return null;
-    return resolveBreakBranch(dZone, powerPercent, tipX, tipY);
-  }, [dZone, isBreakMode, powerPercent, tipX, tipY]);
-
-  const spinText = SPIN_LABELS[`${tipX},${tipY}`] ?? '中杆';
+    return resolveBreakBranch(dZone, powerPercent, 0, 0);
+  }, [dZone, isBreakMode, powerPercent]);
 
   return (
     <div className="flex w-full flex-col gap-3 select-none">
@@ -935,9 +902,9 @@ export function TableStage({
         )}
       </div>
 
-      {/* 底部击球控制栏（力度条 + 九宫格打点器 + 出杆按钮） */}
+      {/* 底部击球控制栏（仅保留力度条与出杆按钮，已关闭击球点与杆法） */}
       {isPhysicsInteractive && (
-        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3 md:grid-cols-[1fr_auto_auto]">
+        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3 md:grid-cols-[1fr_auto]">
           {/* 力度控制 */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs">
@@ -967,50 +934,12 @@ export function TableStage({
             </div>
           </div>
 
-          {/* 九宫格击球点位选择器 */}
-          <div
-            className={`flex items-center gap-3 rounded-lg border border-slate-700/80 bg-[#091019] px-3 py-2 ${
-              lockPowerAndSpin ? 'opacity-45' : ''
-            }`}
-          >
-            <div className="grid grid-cols-3 gap-1.5 rounded-full border border-slate-600/80 bg-slate-800/70 p-2">
-              {[-1, 0, 1].map((y) =>
-                [-1, 0, 1].map((x) => {
-                  const active = tipX === x && tipY === y;
-                  return (
-                    <button
-                      key={`${x}_${y}`}
-                      type="button"
-                      disabled={lockPowerAndSpin || shotLocked}
-                      onClick={() => {
-                        setTipX(x);
-                        setTipY(y);
-                      }}
-                      title={SPIN_LABELS[`${x},${y}`]}
-                      className={`h-3.5 w-3.5 rounded-full transition ${
-                        active
-                          ? 'scale-125 bg-[#E2B857] shadow-[0_0_8px_#E2B857]'
-                          : 'bg-slate-500/60 hover:bg-slate-300'
-                      } disabled:cursor-not-allowed`}
-                    />
-                  );
-                }),
-              )}
-            </div>
-            <div className="min-w-[68px] text-xs">
-              <div className="font-bold text-slate-100">{spinText}</div>
-              <div className="text-[11px] text-slate-400">
-                {lockPowerAndSpin ? '已锁定中杆' : '点击选打点'}
-              </div>
-            </div>
-          </div>
-
           {/* 出杆按钮 */}
           <button
             type="button"
             disabled={shotLocked}
             onClick={fireShot}
-            className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-5 py-3 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+            className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-6 py-3 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {shotLocked ? '3D 球体滚动中...' : '出杆 (空格)'}
           </button>
