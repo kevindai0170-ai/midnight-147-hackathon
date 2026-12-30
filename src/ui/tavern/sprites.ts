@@ -16,7 +16,8 @@ const brass = '#f6b658';
 export function person(ctx: Context, actor: Resident | Player, time: number) {
   const player = 'stride' in actor;
   const action = player ? 'walk' : actor.action;
-  const seated = ['toast', 'read', 'talk', 'think'].includes(action);
+  const style = player ? undefined : actor.style;
+  const seated = ['toast', 'read', 'talk', 'think', 'drum', 'chalk'].includes(action);
   const behind = action === 'polish' || action === 'repair';
   const left = player ? actor.facing === 'left' : actor.left;
   const back = player && actor.facing === 'up';
@@ -86,7 +87,23 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
   box(-6, 17, 3, 1, '#9992a0');
   box(4, 12, 3, 7, ink);
   box(4, 13, 2, 5, sleeve);
-  if (!behind) hand(-6 - Math.sign(step), 17 - Math.abs(step));
+  if (style === 'waves' || style === 'bob') {
+    // A teal jacket and scarf for Beth, a dark band shirt for Nora.
+    box(-6, 13, 3, 4, vest);
+    box(4, 13, 2, 4, vest);
+    box(-3, 12, 7, 4, style === 'waves' ? '#cf4d44' : '#241b33');
+    if (style === 'waves') {
+      box(-2, 14, 2, 5, '#fd7354');
+      box(-2, 17, 2, 1, shirt);
+    } else {
+      box(0, 14, 2, 2, '#ffcf70');
+    }
+  }
+  if (style === 'braid') {
+    box(-2, 13, 5, 1, ink);
+    box(0, 13, 1, 2, brass);
+  }
+  if (!behind && action !== 'drum' && action !== 'chalk' && action !== 'read') hand(-6 - Math.sign(step), 17 - Math.abs(step));
   if (player) {
     // A cue with a light shaft, dark wrap and chalked tip.
     box(7, 3, 2, 24, ink);
@@ -107,10 +124,36 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
     box(1, -1, 4, 3, ink);
     box(5, 2, 3, 4, ink);
   }
-  if (action === 'repair') {
-    box(-10, 6, 5, 7, ink);
-    box(-9, 7, 3, 5, hair);
-    box(-8, 5, 3, 2, brass);
+  if (style === 'ponytail') {
+    box(-11, 3, 6, 7, ink);
+    box(-12, 7, 5, 7, ink);
+    box(-10, 4, 4, 6, hair);
+    box(-11, 8, 3, 5, hair);
+    box(-8, 4, 2, 4, '#40bde1');
+    box(-10, 5, 1, 4, '#ffd578');
+  } else if (style === 'bun') {
+    box(-9, -3, 7, 7, ink);
+    box(-8, -2, 5, 5, hair);
+    box(-7, -1, 3, 1, '#bd795c');
+    box(-9, 2, 6, 1, brass);
+  } else if (style === 'braid') {
+    for (let i = 0; i < 5; i++) {
+      const x = -8 - i % 2;
+      box(x, 5 + i * 2, 5, 4, ink);
+      box(x + 1, 6 + i * 2, 3, 2, hair);
+      box(x + 1, 6 + i * 2, 2, 1, '#7e5261');
+    }
+    box(-8, 15, 4, 2, '#fa8666');
+  } else if (style === 'waves' || style === 'bob') {
+    const long = style === 'waves';
+    box(-8, 3, 6, long ? 13 : 10, ink);
+    box(-7, 4, 4, long ? 11 : 8, hair);
+    if (long) {
+      box(-10, 9, 4, 6, ink);
+      box(-9, 10, 3, 4, hair);
+      box(-7, 10, 1, 3, '#b36b31');
+      box(-5, 11, 2, 5, hair);
+    }
   }
   if (player || action === 'read') {
     box(-5, -1, 5, 3, ink);
@@ -166,6 +209,24 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(-2, 11, 7, 2, hair);
       box(0, 12, 4, 1, '#5d3026');
     }
+    if (style) {
+      box(-4, 9, 1, 2, style === 'bun' ? shirt : brass);
+      box(-2, 9, 2, 1, '#e89076');
+      if (style === 'bob') {
+        box(-5, 3, 11, 3, hair);
+        box(-4, 5, 2, 4, hair);
+        box(-6, 3, 3, 1, '#fe8872');
+        box(-5, 4, 1, 2, '#fe8872');
+      } else if (style === 'waves') {
+        box(-4, 3, 5, 3, hair);
+        box(-4, 5, 3, 3, hair);
+        box(-4, 2, 6, 1, '#ffdc86');
+        box(4, 2, 2, 4, hair);
+      } else if (style === 'braid') {
+        box(-6, 3, 11, 1, '#70d4bb');
+        box(-5, 4, 2, 2, '#70d4bb');
+      }
+    }
     const blink = t % 3.9 < 0.14;
     for (const x of face ? [-3, 3] : [0, 4]) {
       box(x, 7, 1, blink ? 1 : 2, ink);
@@ -176,7 +237,7 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(4, 11, 2, 1, hair);
     }
     if (action === 'talk' && Math.sin(t * 10) > 0 && gesture) box(2, 10, 2, 1, '#a25548');
-    if (action === 'think') {
+    if (action === 'think' || style === 'bun') {
       box(-3, 6, 10, 2, ink);
       box(-1, 7, 3, 1, '#d0edff');
       box(4, 7, 2, 1, '#d0edff');
@@ -216,6 +277,26 @@ export function person(ctx: Context, actor: Resident | Player, time: number) {
       box(2, 14 - gesture, 5, 2, '#97a3b0');
       hand(3, 16 - gesture);
       break;
+    case 'drum': {
+      const beat = Math.round(Math.sin(t * 8) * 2);
+      for (const side of [-1, 1]) {
+        const x = side > 0 ? 5 : -4;
+        const y = 16 + beat * side;
+        for (let i = 0; i < 6; i++) box(x + i, y - Math.floor(i / 2), 1, 1, '#ffd18a');
+        hand(x - 1, y);
+      }
+      break;
+    }
+    case 'chalk': {
+      box(7, 11, 2, 14, ink);
+      box(7, 12, 1, 12, '#e7ad6d');
+      box(6 + nod, 10, 3, 3, '#479acf');
+      box(6 + nod, 10, 3, 1, '#a6eaff');
+      hand(4, 11 + nod);
+      box(-4, 16, 9, 2, shirt);
+      hand(5, 17);
+      break;
+    }
     case 'toast': {
       const y = 14 - gesture;
       box(9, y, 3, 4, ink);

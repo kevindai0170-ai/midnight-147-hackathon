@@ -8,9 +8,11 @@ test('大厅人物使用独立的英文名和中文对白', () => {
   assert.equal(new Set(residents.map(n => n.name)).size, residents.length);
   for (const npc of residents) {
     assert.match(npc.name, /^[A-Za-z]+(?: [A-Za-z]+)*$/);
-    assert.match(npc.line, /\p{Script=Han}/u);
+    assert.ok(npc.lines.length >= 2);
+    assert.equal(new Set(npc.lines).size, npc.lines.length);
+    for (const line of npc.lines) assert.match(line, /\p{Script=Han}/u);
   }
-  assert.ok(residents.some(npc => npc.line.includes('北谢菲尔德')));
+  assert.ok(residents.some(npc => npc.lines.some(line => line.includes('北谢菲尔德'))));
 });
 
 test('入口和球桌边不会误触对话，家具不能穿过', () => {
