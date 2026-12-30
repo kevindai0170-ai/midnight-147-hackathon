@@ -10,7 +10,7 @@ export interface Resident extends Point {
   style?: 'ponytail' | 'bob' | 'waves' | 'bun' | 'braid';
   action: 'polish' | 'repair' | 'hat' | 'toast' | 'read' | 'talk' | 'think' | 'drum' | 'chalk' | 'tea' | 'clap';
   rearSeat?: 'chair' | 'bench';
-  destination?: 'match' | 'shop';
+  destination?: 'match' | 'shop' | 'training';
   vest: string;
   hair: string;
   left?: boolean;
@@ -33,9 +33,11 @@ export const residents: Resident[] = [
     ],
   },
   {
-    name: 'Frank Mercer', role: '老板', action: 'hat',
+    name: 'Frank Mercer', role: '老板', action: 'hat', destination:'training',
     x: 108, y: 518, vest: '#84273a', hair: '#352022', approach: { x: 117, y: 585 },
     lines: [
+      '打到最后，手还得稳。想练练身手，还是把不顺手的牌交给我？',
+      '头一回赢下对手，他那套牌就归你了。牌多了难抽到想要的，我能帮你挑几张出去。',
       '我许过诺，谁在这儿打出一杆 147，就能在招牌背面签名。梯子买了十二年，还是新的。',
       '每年克鲁斯堡一开赛，店里就多了二十位世界冠军。等我把球摆好，他们又都忙着喝茶了。',
     ],
@@ -242,6 +244,8 @@ export const residents: Resident[] = [
   },
 ];
 
+export const owner = residents.find(n=>n.destination==='training')!;
+
 // Coordinates use the artwork's native pixels. Tables share candle and collision anchors.
 export const roundTables = [
   [220, 446], [651, 404], [421, 532],
@@ -306,7 +310,7 @@ export function guestAt(x: number, y: number) {
   for (const npc of residents) {
     const dx = x - npc.x;
     const dy = y - npc.y;
-    if (Math.abs(dx) > 40 || dy < (npc.destination ? -78 : -94) || dy > 8) continue;
+    if (Math.abs(dx) > 40 || dy < (npc===owner ? -106 : npc.destination ? -78 : -94) || dy > 8) continue;
     const distance = Math.hypot(dx, dy + (npc.action === 'hat' ? 74 : 51));
     if (distance < best) {
       selected = npc;

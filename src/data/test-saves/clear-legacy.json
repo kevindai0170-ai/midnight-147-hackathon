@@ -1,0 +1,8 @@
+{
+  "wallet": {
+    "coins": 1470,
+    "items": ["ember", "rail", "spring_butt", "star", "silk", "lamp"],
+    "emptySlots": []
+  },
+  "cleared": ["williams", "zhao", "trump", "wuyize", "higgins", "osullivan", "selby", "ding"]
+}

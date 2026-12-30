@@ -7,7 +7,7 @@ import './battle.css';
 
 function Points({state:s,cost}:{state:Duel;cost:number}) {
   const bonus = s.maxAp-baseAp;
-  return <div className="ap-line" title={'每回合基础 '+baseAp+' 点，装备额外提供 '+bonus+' 点'}>
+  return <div className="ap-line" title={'每回合基础 '+baseAp+' 点，训练与装备额外提供 '+bonus+' 点'}>
     行动点
     <div className="ap-bar" role="meter" aria-label="行动点" aria-valuenow={s.ap} aria-valuemin={0} aria-valuemax={s.maxAp}>
       {Array.from({length:s.maxAp},(_,i)=>
@@ -45,9 +45,10 @@ function Hand({state:s,selected,select,pending}:{
   </div>;
 }
 
-export function Battle(props:Account & {shop:()=>void}) {
+export function Battle(props:Account & {shop:()=>void;cleared:ReadonlySet<string>}) {
   const {wallet,update,leave} = props;
-  const [s,set] = useState(()=>startDuel(loadout(wallet)));
+  const create = ()=>startDuel(loadout(wallet),6,{...wallet,cleared:props.cleared});
+  const [s,set] = useState(create);
   const [selected,select] = useState<number>();
   const [detail,inspect] = useState(false);
   const [prior,remember] = useState<Duel>();
@@ -64,7 +65,7 @@ export function Battle(props:Account & {shop:()=>void}) {
 
   function again() {
     select(undefined);
-    set(startDuel(loadout(wallet)));
+    set(create());
     remember(undefined);
     spend(false);
     setDrop(undefined);
@@ -121,8 +122,8 @@ export function Battle(props:Account & {shop:()=>void}) {
     </header>
     <div className="felt">
       <section className="score player-score">
-        <h2>我方 <small>专注 {s.focus} / 60</small><span>护盾 {s.shield}</span></h2>
-        <div className="score-life"><meter min={0} max={60} value={s.hp} aria-label="我方生命"/>{s.hp} / 60</div>
+        <h2>我方 <small>专注 {s.focus} / {s.maxFocus}</small><span>护盾 {s.shield}</span></h2>
+        <div className="score-life"><meter min={0} max={s.maxHp} value={s.hp} aria-label="我方生命"/>{s.hp} / {s.maxHp}</div>
         <Points state={s} cost={ready?card.cost:0}/>
       </section>
       <section className="target">

@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react';
-import { describe, timing, type Action } from '../../data/actionLibrary';
+import { artCell } from '../../data/zhao';
+import { describe, timing, type Action } from '../../data/actions';
 import { Badge } from './LevelTree';
 import { OpponentSprite } from './OpponentPortrait';
 import { deckEntries, opponentAP, opponentPlans } from './opponentDecks';
@@ -23,12 +24,12 @@ function Metric({ label, value }: { label: keyof typeof icons; value: number }) 
 }
 
 function CardArt({ card }: { card: Action }) {
-  const cell = card.id - 1;
+  const cell = artCell(card.id);
   const backgroundPosition = (cell % 6) * 20 + '% ' + Math.floor(cell / 6) * 100 / 6 + '%';
   return <span aria-hidden="true" className="rival-art" style={{ backgroundPosition }} />;
 }
 
-function Deck({ level }: { level: Level }) {
+function Deck({ level, done }: { level: Level; done: boolean }) {
   const entries = deckEntries(level.id);
   const total = entries.reduce((sum, entry) => sum + entry.count, 0);
   const [active, select] = useState(0);
@@ -38,7 +39,7 @@ function Deck({ level }: { level: Level }) {
   return <section className="rival-deck" aria-label="对手卡组">
     <div className="deck-heading">
       <h3>对手卡组 <small>{total} 张</small></h3>
-      <span>悬停或点按查看属性</span>
+      <span>{done?'卡组已获得':'首胜获得整套牌 · 同名合并'}</span>
     </div>
     <div className="rival-grid" style={{ '--wide-columns': Math.ceil(entries.length / 2) } as CSSProperties}>
       {entries.map(({ card: item, count }, i) =>
@@ -92,7 +93,7 @@ export function OpponentProfile({ level, done }: { level: Level; done: boolean }
             </figure>;
           })}
         </div>
-        <p className="rival-style">{level.nickname}<i aria-hidden="true" />{level.style}</p>
+        <p className="rival-style">{level.nickname}<i aria-hidden="true" />{level.id==='ding'?'残盾续 6 · 半血觉醒':level.id==='higgins'?'偶数轮 +8 盾 · 干扰专注':level.id==='trump'?'高低杆额外削 4 盾':level.id==='wuyize'?'第 3 球起每球 +8':level.id==='zhao'?'每轮第 2 张起轻推 +6':level.style}</p>
         <dl className="rival-values">
           <Metric label="生命" value={plan.hp} />
           <Metric label="初始护盾" value={plan.shield} />
@@ -111,7 +112,7 @@ export function OpponentProfile({ level, done }: { level: Level; done: boolean }
           ))}
         </dl>
       </section>
-      <Deck level={level} />
+      <Deck level={level} done={done} />
     </div>
   </>;
 }

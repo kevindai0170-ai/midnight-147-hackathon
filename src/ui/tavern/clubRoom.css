@@ -56,6 +56,19 @@
   color:#bec4ce;
 }
 .book-filter nav { background:#101421d9; padding:3px 12px }
+.book-filter select,.desk-shelf select {
+  max-width:8.2em; padding:.32em .28em; background:#0c1723; color:var(--gold);
+  border:1px solid #986e46; font-size:.9em; cursor:pointer;
+}
+@media(max-width:1060px) {
+  .book-filter p span { display:none }
+  .book-filter nav { gap:4px }
+}
+@media(max-width:700px) {
+  .book .book-filter nav { gap:2px }
+  .book .book-filter nav button { padding-inline:4px }
+  .book-filter select,.desk-shelf select { padding-inline:.15em }
+}
 .book-shelf {
   display:grid;
   gap:clamp(10px,1.4vw,22px);

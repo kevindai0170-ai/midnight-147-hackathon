@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { breakPlans, newStage, replyCards, transition, withBreakPlan } from './stageOne.ts';
 import { autoEndReason, forecast, startDuel } from './duel.ts';
 import { cards, colors } from '../data/actions.ts';
+import { playerDeck } from './playerDeck.ts';
 
 function result(m, overrides={}) {
   const {requestId,mode,presetId}=m.shot;
@@ -23,7 +24,7 @@ function resolve(m) {
   while (m.phase==='opponent') m=transition(m,'advance');
   return m;
 }
-function finisher(m, enemy=49) {
+function finisher(m, enemy=32) {
   const s=hand(m,3);
   Object.assign(s.duel,{color:false,enemy,armor:0});
   return transition(s,0);
@@ -71,22 +72,22 @@ test('物理引擎的分数不重复扣除卡牌生命，犯规优先于进袋',
 
 test('各开球效果只结算一次，首轮结束后恢复基础行动点与循环意图',()=>{
   const expected=[
-    [12,5,0,5,9], [0,6,15,5,16], [0,5,10,6,12],
-    [0,5,0,5,12], [6,5,0,5,6], [6,5,8,5,12],
+    [12,5,0,4,9], [0,6,15,4,16], [0,5,10,5,12],
+    [0,5,0,4,12], [6,5,0,4,6], [6,5,8,4,12],
   ];
   expected.forEach((row,i)=>{
     let m=begin('BRK_0'+(i+1));
     const s=m.duel;
     assert.deepEqual([s.shield,s.ap,s.focus,s.hand.length,s.attack],row);
-    assert.equal(s.hand.length+s.deck.length,42);
+    assert.equal(s.hand.length+s.deck.length,12);
     for(let j=0;j<4;j++)m=resolve(transition(m,'end'));
     assert.deepEqual([m.duel.turn,m.duel.attack,m.duel.ap,m.duel.maxAp],[5,12,5,5]);
   });
   const plus=begin('BRK_03',['dealer','oak','lamp']).duel;
-  assert.deepEqual([plus.hand.length,plus.shield,plus.focus,plus.ap],[7,12,20,6]);
+  assert.deepEqual([plus.hand.length,plus.shield,plus.focus,plus.ap],[6,12,20,6]);
 });
 
-test('第一关每轮 5 张，保留低费红彩、手套和开球加抽，练习场手牌不变',()=>{
+test('第一关首轮 4 张，之后 5 张，保留低费红彩、手套和开球加抽，练习场手牌不变',()=>{
   for (const gear of [[],['dealer']]) {
     const size=5+gear.length;
     assert.equal(startDuel(gear).hand.length,size+1);
@@ -95,14 +96,28 @@ test('第一关每轮 5 张，保留低费红彩、手套和开球加抽，练�
       assert.equal(m.duel.enemy,110);
       for (let turn=1;turn<=6;turn++) {
         const {hand,deck,discard}=m.duel;
-        assert.equal(hand.length,turn===1?size+1:size);
+        assert.equal(hand.length,size);
         assert.ok(hand.some(c=>c.cost===1 && c.type==='红'));
         assert.ok(hand.some(c=>c.cost===1 && c.type!=='红' && colors[c.type][0]>0));
         const all=[...hand,...deck,...discard];
-        assert.equal(all.length,cards.length);
-        assert.equal(new Set(all.map(c=>c.id)).size,cards.length);
+        assert.equal(all.length,12);
+        assert.deepEqual(new Set(all.map(c=>c.id)),new Set(playerDeck({}).map(c=>c.id)));
         m=resolve(transition(m,'end'));
       }
+    }
+  }
+});
+
+test('夜赛八关共用当前存档的牌组，已获支线牌可带回早期关卡',()=>{
+  for (const rival of ['williams','zhao','trump','wuyize','higgins','osullivan','selby','ding']) {
+    for (const cleared of [new Set(),new Set(['williams','zhao','trump','higgins'])]) {
+      const {duel:s}=newStage('deck',cleared.size?['dealer']:[],rival,{cleared});
+      const ids=[...s.hand,...s.deck].map(c=>c.id).sort((a,b)=>a-b);
+      assert.deepEqual(ids,playerDeck({cleared}).map(c=>c.id).sort((a,b)=>a-b),rival);
+      assert.deepEqual(ids.filter(id=>id>42),cleared.size?[43,45,46,47,48,51,52]:[]);
+      assert.equal(s.hand.length,cleared.size?5:4);
+      assert.ok(s.hand.some(c=>c.cost===1 && c.type==='红'));
+      assert.ok(s.hand.some(c=>c.cost===1 && c.type!=='红' && colors[c.type][0]>0));
     }
   }
 });
@@ -111,11 +126,11 @@ test('首张进攻牌倍率不被防守、预览消耗，怀表仅可撤回一�
   let m=hand(begin('BRK_04',['watch']),27,3,14);
   m=transition(m,0);
   assert.equal(m.duel.firstShotBoost,true);
-  assert.match(forecast(m.duel,0),/−32/);
+  assert.match(forecast(m.duel,0),/−13/);
   const hit=transition(m,0);
-  assert.equal(hit.duel.enemy,78);
+  assert.equal(hit.duel.enemy,97);
   assert.equal(hit.duel.firstShotBoost,false);
-  assert.equal(transition(hit,0).duel.enemy,66);
+  assert.equal(transition(hit,0).duel.enemy,92);
   m=transition(hit,'undo');
   assert.equal(m.duel.firstShotBoost,true);
   const again=transition(m,0);
@@ -125,16 +140,16 @@ test('首张进攻牌倍率不被防守、预览消耗，怀表仅可撤回一�
 test('红彩交替、预览与实扣一致，防守和凝神不改球色',()=>{
   let m=hand(begin(),3,14,27,32);
   assert.equal(transition(m,1),m);
-  assert.match(forecast(m.duel,0),/生命 −29/);
+  assert.match(forecast(m.duel,0),/生命 −12/);
   m=transition(m,0);
-  assert.deepEqual([m.duel.enemy,m.duel.ap,m.duel.color],[81,3,true]);
+  assert.deepEqual([m.duel.enemy,m.duel.ap,m.duel.color],[98,3,true]);
   m=transition(m,1);
   assert.equal(m.duel.color,true);
   m.duel.focus=30;
   m=transition(m,'Q');
   assert.deepEqual([m.duel.color,m.duel.ap,m.duel.focus],[true,3,0]);
   m=transition(m,0);
-  assert.deepEqual([m.duel.enemy,m.duel.shield,m.duel.combo],[69,24,2]);
+  assert.deepEqual([m.duel.enemy,m.duel.shield,m.duel.combo],[93,24,2]);
   m=resolve(transition(m,'end'));
   assert.deepEqual([m.duel.hp,m.duel.shield,m.duel.armor,m.duel.combo],[60,0,6,0]);
 });
@@ -155,7 +170,7 @@ test('每轮逐张出牌并只结算一次，玩家的红彩状态独立保留',
       for (const a of [0,'Q','undo','end']) assert.equal(transition(m,a),m);
       m=transition(m,'advance');
     }
-    assert.equal(m.duel.hp,before.hp-Math.max(0,attack-before.shield));
+    assert.equal(m.duel.hp,before.hp-Math.round(.3*Math.max(0,attack-before.shield)));
     assert.equal(m.duel.armor,before.armor+guard);
     assert.equal(m.duel.color,true);
     assert.equal(transition(m,'advance'),m);
@@ -168,18 +183,18 @@ test('减攻、自动换手、普通战败',()=>{
   assert.ok(autoEndReason(m.duel));
   m=resolve(transition(m,'end'));
   assert.equal(m.duel.hp,60);
-  for(let i=0;i<12 && m.phase!=='lost';i++)m=resolve(transition(m,'end'));
+  for(let i=0;i<32 && m.phase!=='lost';i++)m=resolve(transition(m,'end'));
   assert.equal(m.phase,'lost');
   assert.equal(m.shot,undefined);
   assert.equal(transition(m,'end'),m);
 });
 
 test('恰好 20 进入收官，超额攻击锁 1 血，进球才算胜利',()=>{
-  assert.equal(finisher(begin(),50).phase,'player');
-  for (const hp of [49,21]) {
+  assert.equal(finisher(begin(),33).phase,'player');
+  for (const hp of [32,12]) {
     const m=finisher(begin(),hp);
     assert.equal(m.phase,'finish');
-    assert.equal(m.duel.enemy,hp===49?20:1);
+    assert.equal(m.duel.enemy,hp===32?20:1);
     assert.equal(transition(m,'end'),m);
     assert.equal(transition(m,'advance'),m);
     const shot=result(m,{potted:true});

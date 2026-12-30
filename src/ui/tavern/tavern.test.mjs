@@ -24,7 +24,7 @@ test('每位对手有独立的中英文姓名、称号、打法与五项属性',
 
 test('八份对手档案按首次出牌排序，重复牌的张数和出场轮次分开统计', () => {
   assert.equal(opponentAP, 3);
-  const sizes = { williams: 7, zhao: 8, trump: 8, wuyize: 12, higgins: 8, osullivan: 12, selby: 9, ding: 11 };
+  const sizes = { williams: 7, zhao: 9, trump: 8, wuyize: 13, higgins: 8, osullivan: 12, selby: 10, ding: 11 };
   for (const { id } of levels) {
     const { hp, shield, lethal, rounds } = opponentPlans[id];
     assert.ok(hp > lethal && lethal > 0 && shield >= 0);
@@ -213,7 +213,10 @@ test('从入口依次拜访所有 NPC，路径不穿墙，对话对象正确', (
     }
     assert.equal(nearby(start), resident, resident.name);
   }
-  assert.deepEqual(residents.map(n => n.destination).filter(Boolean).sort(), ['match', 'shop']);
+  assert.deepEqual(residents.map(n => n.destination).filter(Boolean).sort(), ['match', 'shop', 'training']);
+  const owner=residents.find(n=>n.role==='老板');
+  assert.equal(owner.destination,'training');
+  assert.equal(guestAt(owner.x,owner.y-100),owner);
 });
 
 test('购买扣款后不能重复购买，也不能透支', () => {

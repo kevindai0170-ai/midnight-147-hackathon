@@ -1,0 +1,14 @@
+{
+  "wallet": {
+    "coins": 999999,
+    "items": [
+      "relay_tip", "catch_glove", "frost", "shatter", "echo",
+      "guide", "prism", "bow", "tide", "oak", "iron", "heavy", "heart",
+      "float", "mist", "amber", "flame", "soft", "night", "dealer",
+      "counter", "coin", "rose", "watch",
+      "ember", "rail", "spring_butt", "star", "silk", "lamp"
+    ],
+    "emptySlots": []
+  },
+  "cleared": ["williams", "zhao", "trump", "wuyize", "higgins", "osullivan", "selby", "ding"]
+}

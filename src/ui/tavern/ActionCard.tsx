@@ -1,6 +1,7 @@
+import { artCell, cardNumber } from '../../data/zhao';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { cardKind, phrases, timing, type Action } from '../../data/actions';
-import { blocked, forecast, type Duel } from '../../core/duel';
+import { blocked, forecast, nightDamage, type Duel } from '../../core/duel';
 import './actionCard.css';
 
 const ink = {
@@ -9,7 +10,7 @@ const ink = {
 };
 
 export function Face({card,hand=false}:{card:Action;hand?:boolean}) {
-  const cell = card.id-1;
+  const cell = artCell(card.id);
   const position = (cell%6)*20+'% '+Math.floor(cell/6)*100/6+'%';
   return <span className="action-face" style={{'--ink':ink[card.type]} as CSSProperties}>
     <span className="action-title">{hand && <b className="card-cost">{card.cost}</b>}{card.name}</span>
@@ -65,16 +66,16 @@ export function ActionDetail({card,battle,close}:CardProps & {close:()=>void}) {
     <section>
       <Face card={card}/>
       <div className="card-notes">
-        <small>行动牌　/　{kind}　·　{String(card.id).padStart(2,'0')}</small>
+        <small>行动牌　/　{kind}　·　{cardNumber(card.id)}</small>
         <h2>{card.name}</h2>
         <h3>使用条件</h3>
         <p>{instructions(card)}消耗 {card.cost} 行动点。{card.bonus.pay && '生命必须高于 '+card.bonus.pay+' 点。'}</p>
         <h3>打法</h3><p>{card.tip}</p>
         {battle ? <div className="card-result" aria-live="polite">
-          <h3>{reason || '本杆预计 · 已计入装备和连击'}</h3>
+          <h3>{reason || (battle.state.night?'本杆预计 · 已计入装备、连击与夜赛减伤':'本杆预计 · 已计入装备和连击')}</h3>
           <p>{reason ? '可返回手牌选择其他行动。' : forecast(battle.state,battle.index)}</p>
         </div> : <p className="card-hint">{kind==='彩球'||kind==='红球'
-          ? '本回合每进一球，下一杆的基础伤害提高 20%。追加和穿盾伤害单独计算。'
+          ? '连击每次提升 20% 基础攻击。夜赛中先抵盾，穿盾攻击除外。剩余攻击按 '+nightDamage.player+'% 扣血，每轮超过 '+nightDamage.threshold+' 生命的部分只计 '+nightDamage.overflow+'%。'
           : '换手后清空护盾与临时加伤，保留专注。每 30 专注可凝神一次。'}</p>}
         <footer>
           <button className="club-btn" onClick={close}>返回 <kbd>Esc</kbd></button>

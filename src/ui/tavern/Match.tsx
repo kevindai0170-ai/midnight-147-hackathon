@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Badge, LevelTree } from './LevelTree';
-import { progressKey, readProgress, unlockCondition, type Level } from './levels';
+import { unlockCondition, type Level } from './levels';
 import { OpponentProfile } from './OpponentProfile';
 import './level-tree.css';
 import './opponent-profile.css';
 
-export function loadProgress() {
-  try { return readProgress(localStorage.getItem(progressKey)); }
-  catch { return new Set<string>(); }
-}
-
 interface CardProps {
-  challenge: () => void;
+  challenge: (id:'ding'|'osullivan'|'selby'|'wuyize'|'higgins'|'williams'|'zhao'|'trump') => void;
   cleared: ReadonlySet<string>;
   level: Level;
   close: () => void;
@@ -47,7 +42,7 @@ function OpponentCard({ level, cleared, close, challenge }: CardProps) {
       </>}
       <footer>
         {!condition && <button className="rival-start" onClick={() => {
-          if (level.id==='williams' && !unlockCondition(level,cleared)) challenge();
+          if ((level.id==='ding' || level.id==='osullivan' || level.id==='selby' || level.id==='higgins' || level.id==='wuyize' || level.id==='williams' || level.id==='zhao' || level.id==='trump') && !unlockCondition(level,cleared)) challenge(level.id);
           else setPending(true);
         }}>开始挑战</button>}
         <button className="rival-exit" onClick={close}>退出</button>

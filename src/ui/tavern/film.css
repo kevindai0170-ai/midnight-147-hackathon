@@ -1,0 +1,76 @@
+.film {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  color: #fff1d9;
+  font: 700 clamp(14px, 2.4vmin, 26px)/1.4 "Microsoft YaHei", sans-serif;
+  user-select: none;
+}
+.film video { width: 100%; height: 100%; object-fit: contain }
+.film h1 {
+  position: absolute;
+  inset: 13% 0 auto;
+  text-align: center;
+  font: bold 6vmin monospace;
+  color: #ffda8e;
+}
+.film button { cursor: pointer; touch-action: manipulation }
+.film button:focus-visible { outline: 2px solid #ffedc1; outline-offset: 3px }
+.film-tools { position: absolute; display: flex; gap: .5em; top: 2%; right: 1.5%; font-size: .8em }
+.film-tools button { color: #ffe9c0; padding: .4em .8em; background: #090e19ba }
+.film-tools button:hover { background: #0b131e }
+.film-prompt, .film-menu {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  display: grid;
+  place-items: end center;
+  padding-bottom: max(5dvh, (100dvh - 56.25vw) / 2 + 3vw);
+  background: linear-gradient(transparent 62%, #030910bd);
+}
+.film-prompt span {
+  letter-spacing: .26em;
+  padding-left: .26em;
+  font-size: 1.25em;
+  text-shadow: 0 2px 2px black, 0 0 9px black;
+}
+.film-exit { place-items: center; padding: 0; background: black; color: white }
+.film-choices { display: flex; gap: clamp(8px, 2vw, 32px) }
+.film-choices button, .film-saves {
+  border: 2px solid #c58d4b;
+  background: #0b131ef2;
+  box-shadow: 0 0 0 3px #060910, 0 6px #04080d;
+}
+.film-choices button {
+  padding: .56em clamp(9px, 2.7vw, 3em);
+  letter-spacing: .12em;
+  color: #ffda8e;
+}
+.film-choices button:disabled { color: #9a9b9b; border-color: #65635d; cursor: default }
+.film-choices button:enabled:is(:hover,:focus-visible), .film-saves :is(div button, .film-test-save):is(:hover,:focus-visible) {
+  background: #f1c16c;
+  color: #151317;
+  outline: 2px solid #201919;
+  outline-offset: -5px;
+}
+.film-saves { width: min(92vw, 31em); padding: 1em; max-height: 84dvh; overflow: auto }
+.film-saves header, .film-saves div button, .film-test-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5em;
+}
+.film-saves header { color: #ffcf7b; padding: 0 .4em .7em; letter-spacing: .14em }
+.film-saves header button { font-size: .8em; color: #eee }
+.film-saves div { overflow: auto; max-height: 44dvh }
+.film-saves div button, .film-test-save {
+  width: 100%;
+  flex-wrap: wrap;
+  padding: .85em;
+  font-size: .86em;
+  border-top: 1px solid #8d714b;
+}
+.film-saves small { font-weight: 400; font-variant-numeric: tabular-nums }
+.film-test-save { background: #202a32; color: #ffda8e; border: 1px solid #947344 }
+.film-test-save small { width: 100%; text-align: left }
+.film-test-save + div:not(:empty) { margin-top: .65em }

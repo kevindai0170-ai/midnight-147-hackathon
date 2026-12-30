@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {cards, colors, describe, timing, cardKind} from '../data/actions.ts';
+import {nightCards, rivals} from '../data/zhao.ts';
 import {acquire, baseAp, buy, equip, equipped, loadout, loadWallet, loot, stock, slots, turnPoints, unequip} from './tavernShop.ts';
-import {autoEndReason, blocked, forecast, move, startDuel} from './duel.ts';
+import {autoEndReason, blocked, forecast, hitSummary, move, previewMove, startDuel} from './duel.ts';
 
 test('六槽各五件，掉落不重复，集齐后不再掉落',()=>{
   assert.equal(new Set(stock.map(o=>o.id)).size,30);
@@ -59,13 +60,13 @@ test('回声每回合只复制一次彩球效果，凝神消耗专注并触发�
   assert.deepEqual(end.used,[]);
 });
 
-test('换手洗牌不丢牌，败北或胜利后停止结算',()=>{
-  let s=startDuel(['dealer']);
+test('全收集换手洗牌不丢牌，败北或胜利后停止结算',()=>{
+  let s=startDuel(['dealer'],6,{cleared:new Set(Object.keys(rivals))});
   for(let i=0;i<12;i++){
     s.hp=60;
     s=move(s,'end');
     assert.equal(s.hand.length,7);
-    assert.equal(new Set([...s.hand,...s.deck,...s.discard].map(c=>c.name)).size,cards.length);
+    assert.equal(new Set([...s.hand,...s.deck,...s.discard].map(c=>c.name)).size,nightCards.length);
   }
   for(const key of ['enemy','hp']){
     const terminal={...s,[key]:0};
@@ -158,7 +159,7 @@ test('42 个卡面编号各对应一幅图，所有卡牌都具备技法、效�
   }
   assert.match(describe(byName('黄球筑垒')),/16 点护盾/);
   assert.match(describe(byName('低杆回拉')),/\+20/);
-  assert.match(describe(byName('粉球穿心')),/穿盾伤害 23/);
+  assert.match(describe(byName('粉球穿心')),/穿盾攻击 23/);
 });
 
 test('六张新牌的条件收益、支付代价与临界值',()=>{
@@ -235,4 +236,52 @@ test('读取旧版装备顺序并持久化主动卸下的槽位',t=>{
   save=unequip(w,'tip');
   assert.deepEqual(loadout(loadWallet()),['counter']);
   assert.deepEqual(loadWallet().items,['frost','relay_tip','counter']);
+});
+
+test('夜赛只折算穿过护盾的攻击，出牌预览、实际扣血与原有消耗一致',()=>{
+  for(const card of cards) for(const armor of [0,8,100]){
+    const state={...startDuel(['bow','counter']),armor,combo:2,hand:[card],
+      color:!!colors[card.type][0] && card.type!=='红',hp:41};
+    const night={...state,night:true};
+    const original=move(state,0);
+    const hit=move(night,0);
+    const through=state.enemy-original.enemy;
+    const scaled=through?Math.max(1,Math.round(.4*through)):0;
+    const expected=scaled<=30?scaled:30+Math.round((scaled-30)/4);
+    assert.equal(state.enemy-hit.enemy,expected,card.name);
+    assert.equal(hit.roundDamage??0,expected);
+    assert.equal(previewMove(night,0).enemy,hit.enemy);
+    for(const field of ['hp','ap','shield','armor','focus','combo','color','attack']){
+      assert.equal(hit[field],original[field],card.name+' '+field);
+    }
+  }
+});
+
+test('夜赛同轮超过 30 的部分保留四分之一，护盾、凝神、换手和解球分别结算',()=>{
+  // A 5-point red with a 45-point follow-up bonus. No deck inspection needed.
+  const red=cards[0];
+  const s={...startDuel([]),night:true,armor:0,focus:30,hand:[red],next:45,roundDamage:20};
+  const base=structuredClone(s);
+  const preview=previewMove(s,0);
+  const m=move(s,0);
+  assert.deepEqual(s,base);
+  assert.equal(s.enemy-m.enemy,13); // 10 ordinary + round(10/4)
+  assert.equal(preview.enemy,m.enemy);
+  assert.equal(m.roundDamage,33);
+  assert.equal(move(m,'Q').roundDamage,33);
+  const next=move(m,'end',0);
+  assert.equal(next.roundDamage,0);
+  assert.equal(s.enemy-move({...s,roundDamage:0},0).enemy,20);
+  assert.equal(s.enemy-move({...s,roundDamage:30},0).enemy,5);
+  assert.equal(s.enemy-move({...s,roundDamage:30,next:0},0).enemy,1);
+  assert.equal(s.enemy-move({...s,night:false},0).enemy,50);
+  assert.equal(s.enemy-move({...s,nightWatch:true,enemyFloor:0},0).enemy,20);
+  const shielded=move({...s,armor:55},0);
+  assert.deepEqual([shielded.enemy,shielded.armor,shielded.roundDamage],[s.enemy,5,20]);
+});
+
+test('逐杆记录区分攻击、穿盾、格挡和扣血，防守不报零伤害',()=>{
+  assert.equal(hitSummary(0,0,0),'');
+  assert.equal(hitSummary(11,11,0),'攻击 11 · 格挡 11 · 无伤');
+  assert.equal(hitSummary(20,12,5,8),'攻击 20 · 穿盾 8 · 格挡 12 · 生命 −5');
 });

@@ -57,6 +57,9 @@
     94.5% 87%,93.4% 89.6%,6.6% 89.6%,5.5% 87%);
 }
 .break-shot canvas { filter: brightness(1.15) saturate(1.16); }
+/* Without shot controls the live canvas itself is the last child. */
+.dawn-clearance .table-surface > .flex > :not(.relative) { display:none; }
+.dawn-clearance .table-surface > .flex > .relative { display:block; pointer-events:none; }
 .break-shot:has(.table-surface button:last-child.text-slate-950) .relative {
   top: 102px;
   left: 410px;
@@ -134,6 +137,14 @@
   transition: background .15s, border-color .15s;
 }
 .strategies button svg { width: 23px; height: 23px; }
+.strategies button kbd {
+  font: bold 15px/20px monospace;
+  min-width: 20px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  opacity: .74;
+}
+.strategies button:focus-visible { outline: 3px solid #ffda92; outline-offset: 3px; }
 .break-shot .table-surface button.border-emerald-400,
 .break-shot .table-surface button.border-sky-400,
 .strategies button[aria-pressed=true] {
@@ -150,7 +161,21 @@
   width: 100%;
   text-align: center;
 }
-.break-preview { top: 566px; }
+.break-preview { top: 516px; }
+.break-totals {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 20px;
+  font-size: 18px;
+  color: #d8d2ca;
+  font-variant-numeric: tabular-nums;
+}
+.break-totals span { padding: 0 20px; }
+.break-totals span + span { border-left: 1px solid #a27d4966; }
+.break-totals b { margin-left: 5px; color: #ffda92; }
+.break-totals b[data-risk=false] { color: #89efd4; }
+.break-totals b[data-risk=true] { color: #ffab96; }
 .break-preview h2 {
   font: 900 31px/1.5 SimSun,serif;
   color: #ffda92;
@@ -167,7 +192,27 @@
   background: linear-gradient(90deg,transparent,#c99355);
 }
 .break-preview h2::after { transform: scaleX(-1); }
-.break-preview p { margin-top: 12px; color: #fff2d5; font-size: 24px; }
+.break-routes {
+  display: flex;
+  width: 970px;
+  margin: 9px auto 0;
+  justify-content: center;
+}
+.break-routes p {
+  width: 50%;
+  color: #c3b6aa;
+  font-size: 19px;
+  line-height: 48px;
+  border-bottom: 2px solid #84624180;
+}
+.break-routes b { color: #d4ad7e; margin-right: 22px; }
+.break-routes p[data-active=true] {
+  color: #fff2d5;
+  border-color: #76e3c9;
+  background: linear-gradient(transparent, #14605266);
+}
+.break-routes p[data-active=true] b { color: #96ffe5; }
+.break-routes p[data-active=true] b::before { content: '◆ '; font-size: 14px; }
 .break-tip { top: 800px; font-size: 17px; color: #c5c2c4; }
 .break-shot:has(.table-surface button.border-emerald-400) .D_BOT,
 .break-shot:not(:has(.table-surface button.border-emerald-400)) .D_TOP { display: none; }
@@ -217,17 +262,17 @@
 
 /* A full-bleed black stage for the final shot. Keep the engine's original
    background and camera, with just the match controls above the canvas. */
-.first-board[data-phase=finish] {
+.first-board:is([data-phase=finish],[data-receiving=true]) {
   width: calc(1600px + 2 * var(--room-x));
   height: calc(900px + 2 * var(--room-y));
   margin-top: calc(-450px - var(--room-y));
   margin-left: calc(-800px - var(--room-x));
   background: #070d16;
 }
-.first-board[data-phase=finish]::before,
-.first-board[data-phase=finish] header :is(.logo,.turn) { display: none; }
-.first-board[data-phase=finish] header { display: contents; }
-.first-board[data-phase=finish] nav {
+.first-board:is([data-phase=finish],[data-receiving=true])::before,
+.first-board:is([data-phase=finish],[data-receiving=true]) header :is(.logo,.turn) { display: none; }
+.first-board:is([data-phase=finish],[data-receiving=true]) header { display: contents; }
+.first-board:is([data-phase=finish],[data-receiving=true]) nav {
   position: absolute;
   top: 11px;
   right: 24px;
@@ -282,25 +327,26 @@
   top: 1.7%;
   mask-image: linear-gradient(transparent,#000 5% 94%,transparent);
 }
-.first-board[data-phase=finish] .p2 {
+.first-board:is([data-phase=finish],[data-receiving=true]) .p2 {
   z-index: 2;
   left: auto;
   right: 42px;
   top: auto;
   transform: none;
 }
-.first-board[data-phase=finish] .status { bottom: 164px; width: 284px; }
-.first-board[data-phase=finish] .lethal { text-align: center; padding-left: 0; }
+.first-board:is([data-phase=finish],[data-receiving=true]) .status { bottom: 164px; width: 284px; }
+.first-board:is([data-phase=finish],[data-receiving=true]) .lethal { text-align: center; padding-left: 0; }
 /* The seated sprite shares a taller standing viewBox. Keep its transparent
    headroom outside the status controls. */
-.first-board[data-phase=finish] .figure {
+.first-board:is([data-phase=finish],[data-receiving=true]) .figure {
   right: 116px;
   bottom: 8px;
   width: 136px;
   height: 150px;
   overflow: hidden;
 }
-.first-board[data-phase=finish] .figure svg { position: absolute; bottom: 0; width: 100%; }
+.first-board:is([data-phase=finish],[data-receiving=true]) .figure svg { position: absolute; bottom: 0; width: 100%; }
+.first-board[data-receiving=true] .figure.p2 svg { height:100%; }
 .shot-title, .aim-help { position: absolute; left: 40px; z-index: 1; }
 .shot-title { top: 20px; color: #f2c675; display: flex; gap: 20px; align-items: center; }
 .shot-title h2, .aim-help h2 { font: 900 27px SimSun; color: #ffe1a1; }
@@ -355,3 +401,34 @@
 @media (prefers-reduced-motion: reduce) {
   .strategies button { transition: none; }
 }
+
+/* The opponent break has no bottom controls. Its last child is the table. */
+.final-shot[data-preview=true] .table-surface > .flex > .relative { display:block; inset: 6% 0 15%; width:100%; height:79%; pointer-events:none; }
+.final-shot[data-preview=true] .table-surface > .flex > :not(.relative) { display:none; }
+.corridor-cue { position:absolute; left:50%; bottom:100px; transform:translateX(-50%); display:flex; gap:20px; align-items:center; pointer-events:auto; padding:8px 18px; background:#09121ee6; border:1px solid #94683c; color:#ffdda1; }
+.corridor-cue input { display:block; width:160px; accent-color:#e2b857; }
+.corridor-cue > div { display:grid; grid-template-columns:repeat(3,22px); gap:3px; }
+.table-surface .corridor-cue button { width:22px; height:22px; padding:0; border-radius:50%; background:#415266; border:1px solid #97b5bc; }
+.table-surface .corridor-cue button[aria-pressed=true] { background:#ffcb65; }
+
+.receive-plan {
+  position:absolute; z-index:2; bottom:92px; left:50%; transform:translateX(-50%);
+  width:730px; padding:7px 14px; background:linear-gradient(#32222af5,#14111df5);
+  border:2px solid #c59155; box-shadow:0 3px 10px #0009, inset 0 0 0 3px #35212a; text-align:center;
+}
+/* Keep both the cue ball and the strike button exposed in the aiming camera. */
+.receive-plan .strategies { margin-right:184px; }
+.receive-plan .strategies::before { display:none; }
+.receive-plan .strategies button { height:40px; font-size:18px; }
+.receive-forecast { font-size:17px; color:#eee2ce; line-height:1.55; }
+.receive-forecast p {
+  position:absolute; top:7px; right:14px; width:168px; margin:0;
+  border-left:1px solid #a27d4977; color:#ffe1a1; line-height:20px;
+}
+.receive-forecast strong { display:block; }
+.receive-forecast strong, .receive-forecast b { color:#97ebd7; }
+.receive-forecast div { display:flex; margin-top:5px; }
+.receive-forecast span { flex:1; }
+.receive-forecast span + span { border-left:1px solid #a27d4977; }
+.receive-forecast span + span b { color:#ffb49c; }
+.final-shot:has([data-rolling=true]) .receive-plan { display:none; }

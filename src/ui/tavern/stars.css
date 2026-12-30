@@ -1,0 +1,17 @@
+.first-board .star-rise {
+  position:absolute; inset:305px 320px auto; z-index:9; pointer-events:none;
+  display:grid; gap:12px; justify-items:center; padding:26px 0; font-size:23px;
+  color:#fff4da; border-block:2px solid #e2b857;
+  background:linear-gradient(90deg,transparent,#0b131ef5 16% 84%,transparent);
+  animation:star-appear .36s ease-out;
+}
+.star-rise strong { font-size:42px; color:#e2b857; letter-spacing:10px; }
+.star-rise span { color:#87dbff; }
+.match-scene[data-stars=true][data-scene=won] .pane-rain { display:none; }
+.match-scene[data-stars=true][data-scene=won] .lamp-glow {
+  inset:0; width:auto; height:auto; transform:none;
+  background:linear-gradient(145deg,#ffe1a5b8,transparent 58%),linear-gradient(115deg,transparent 22%,#ffde945e 23%,transparent 38%);
+  animation:star-appear 2.4s ease-out;
+}
+@keyframes star-appear { from { opacity:0; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .first-board .star-rise { animation:none; } }

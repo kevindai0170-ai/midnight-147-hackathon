@@ -1,4 +1,11 @@
-import { cards, type Action } from '../../data/actionLibrary.ts';
+import { ding } from '../../data/ding.ts';
+import { osullivan } from '../../data/osullivan.ts';
+import { selby } from '../../data/selby.ts';
+import { trump } from '../../data/trump.ts';
+import { wuyize } from '../../data/wuyize.ts';
+import { type Action } from '../../data/actions.ts';
+import { nightCards as cards, zhao } from '../../data/zhao.ts';
+import { higgins } from '../../data/higgins.ts';
 import type { OpponentId } from './levels.ts';
 import { williams } from '../../data/williams.ts';
 export { opponentAP } from '../../data/williams.ts';
@@ -17,33 +24,21 @@ export const opponentPlans: Record<OpponentId, OpponentPlan> = {
     ...williams, rounds: williams.turns.map(turn => turn.ids),
   },
   zhao: {
-    hp: 120, shield: 4, lethal: 22, opening: '先手',
-    rounds: [[2, 14], [2, 22], [12, 16], [2, 24]],
+    ...zhao, rounds:zhao.turns.map(turn=>turn.ids),
   },
   trump: {
-    hp: 140, shield: 6, lethal: 25, opening: '先手',
-    rounds: [[9, 14], [33, 27], [9, 26], [4, 14]],
+    ...trump, rounds:trump.turns.map(turn=>turn.ids),
   },
   wuyize: {
-    hp: 145, shield: 8, lethal: 25, opening: '先手',
-    rounds: [[1, 14, 37, 14], [10, 17], [7, 14], [10, 14, 37, 17]],
+    ...wuyize,
+    rounds:wuyize.turns.map(turn=>turn.ids),
   },
   higgins: {
-    hp: 145, shield: 16, lethal: 25, opening: '后手',
-    rounds: [[8, 14], [31], [5, 24], [7, 17, 41]],
+    ...higgins, rounds:higgins.turns.map(t=>t.ids),
   },
-  osullivan: {
-    hp: 165, shield: 8, lethal: 28, opening: '后手',
-    rounds: [[12, 22], [6, 24, 37, 14], [30, 27], [5, 24, 37, 17]],
-  },
-  selby: {
-    hp: 180, shield: 20, lethal: 30, opening: '先手',
-    rounds: [[7, 17, 41], [28, 29], [38, 22], [8, 17]],
-  },
-  ding: {
-    hp: 200, shield: 16, lethal: 32, opening: '先手',
-    rounds: [[7, 13], [1, 22], [7, 14, 37, 14], [1, 35, 25]],
-  },
+  osullivan: {...osullivan, rounds:osullivan.turns.map(turn=>turn.ids)},
+  selby: {...selby,rounds:selby.turns.map(t=>t.ids)},
+  ding: {...ding,rounds:ding.turns.map(t=>t.ids)},
 };
 
 interface DeckEntry {
