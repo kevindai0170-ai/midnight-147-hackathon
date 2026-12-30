@@ -22,7 +22,7 @@ import {
   normToWorld,
   worldToNorm,
 } from './physics/constants';
-import { SnookerPhysicsWorld } from './physics/engine';
+import { SnookerPhysicsWorld, computeAimGuide } from './physics/engine';
 import {
   type BankShotCheckResult,
   checkBankShotPrecondition,
@@ -144,6 +144,7 @@ export function TableStage({
   const worldRef = useRef(new SnookerPhysicsWorld());
 
   const [cameraMode, setCameraMode] = useState<CameraMode3D>('broadcast_3d');
+  const [showAimGuide, setShowAimGuide] = useState(false);
   const [powerPercent, setPowerPercent] = useState(55);
   const [dZone, setDZone] = useState<DZoneRegion>('D_BOT');
   const [shotLocked, setShotLocked] = useState(false);
@@ -153,6 +154,7 @@ export function TableStage({
 
   const aimAngleRef = useRef(0);
   const cameraModeRef = useRef<CameraMode3D>('broadcast_3d');
+  const showAimGuideRef = useRef(false);
   const draggingCueRef = useRef(false);
   const orbitDraggingRef = useRef(false);
   const lastPointerXRef = useRef(0);
@@ -174,6 +176,10 @@ export function TableStage({
   useEffect(() => {
     cameraModeRef.current = cameraMode;
   }, [cameraMode]);
+
+  useEffect(() => {
+    showAimGuideRef.current = showAimGuide;
+  }, [showAimGuide]);
 
   useEffect(() => {
     void soundManager.init();
@@ -1167,6 +1173,10 @@ export function TableStage({
 
       const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
       const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
+      const aimGuide =
+        showAimGuideRef.current && playerShowCue
+          ? computeAimGuide(world.balls, renderAimAngle, 960, req?.mode === 'selby_escape')
+          : null;
 
       scene3dRef.current?.render(
         {
@@ -1176,7 +1186,7 @@ export function TableStage({
           cuePullbackNorm: renderPullback,
           cueRetractOffset: renderCueRetract,
           cueAnchorPx: renderCueAnchor,
-          aimGuide: null,
+          aimGuide,
           cameraMode: cameraModeRef.current,
           isSimulating:
             world.isSimulating ||
@@ -1188,7 +1198,9 @@ export function TableStage({
           activeDZone: dZone,
           showDZoneDebug,
           fixedStopMarker,
-          showSnookerSightLine: false,
+          showSnookerSightLine: Boolean(
+            showAimGuideRef.current && playerShowCue && req?.mode === 'selby_escape',
+          ),
           shakeIntensity: shakeRef.current,
           timeSec: now / 1000,
         },
@@ -1362,6 +1374,51 @@ export function TableStage({
         }`}
       >
         <div ref={mountRef} className="h-full w-full" />
+
+        {/* 左上角瞄准镜图标按钮：一键开关 3D 瞄准辅助线 */}
+        <button
+          type="button"
+          aria-label={showAimGuide ? '关闭瞄准辅助线' : '开启瞄准辅助线'}
+          aria-pressed={showAimGuide}
+          title={showAimGuide ? '瞄准辅助线：已开启（点击关闭）' : '瞄准辅助线：已关闭（点击开启）'}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            const next = !showAimGuide;
+            setShowAimGuide(next);
+            soundManager.unlockAndStartAmbience();
+            soundManager.playSfx(next ? 'ui.confirm' : 'ui.tap', 0.55);
+          }}
+          className={`absolute top-3 left-3 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border backdrop-blur-sm transition duration-150 ${
+            showAimGuide
+              ? 'border-[#E2B857]/85 bg-[#0B131E]/75 text-[#E2B857] shadow-[0_0_12px_rgba(226,184,87,0.35)] hover:bg-[#0B131E]/90'
+              : 'border-slate-500/45 bg-[#0B131E]/55 text-slate-400 hover:border-slate-300/70 hover:text-slate-100'
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="7.5" />
+            <line x1="12" y1="1.75" x2="12" y2="5.75" />
+            <line x1="12" y1="18.25" x2="12" y2="22.25" />
+            <line x1="1.75" y1="12" x2="5.75" y2="12" />
+            <line x1="18.25" y1="12" x2="22.25" y2="12" />
+            <circle
+              cx="12"
+              cy="12"
+              r={showAimGuide ? '1.6' : '1.1'}
+              fill={showAimGuide ? 'currentColor' : 'none'}
+            />
+            {!showAimGuide && <line x1="4.5" y1="19.5" x2="19.5" y2="4.5" strokeWidth="1.5" />}
+          </svg>
+        </button>
 
         {/* 左下角裁判/球权状态提示（无框细体纯文字） */}
         {cornerNotice && (
