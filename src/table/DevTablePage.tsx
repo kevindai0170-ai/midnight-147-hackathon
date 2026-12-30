@@ -65,6 +65,9 @@ export function DevTablePage() {
   const [selbyAutoChain, setSelbyAutoChain] = useState(true);
   const [muted, setMuted] = useState(false);
   const [resetNonce, setResetNonce] = useState(0);
+  const [playerHp, setPlayerHp] = useState(100);
+  const [enemyHp, setEnemyHp] = useState(100);
+  const [lastHpNote, setLastHpNote] = useState<string>('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   const pushLog = useCallback((tag: string, payload: unknown) => {
@@ -126,6 +129,19 @@ export function DevTablePage() {
   const handleShotComplete = useCallback(
     (result: PhysicsShotResult) => {
       pushLog('onShotComplete', result);
+
+      // 斯诺克规则血量结算：犯规扣自身血量，得分扣对手血量
+      if (result.playerHpDelta < 0) {
+        setPlayerHp((hp) => Math.max(0, hp + result.playerHpDelta));
+        setLastHpNote(
+          `犯规（${result.foulReason ?? '犯规'}）：玩家 ${result.playerHpDelta} HP`,
+        );
+      } else if (result.enemyHpDelta < 0) {
+        setEnemyHp((hp) => Math.max(0, hp + result.enemyHpDelta));
+        setLastHpNote(`得分 +${result.pointsScored}：对手 ${result.enemyHpDelta} HP`);
+      } else {
+        setLastHpNote('正常击球，球权转换');
+      }
 
       // 如果开启了「塞尔比未进自动串联」，失手后自动接塞尔比做斯诺克防守演出 → 切到物理解球！
       if (
@@ -218,8 +234,54 @@ export function DevTablePage() {
         </header>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_340px]">
-          {/* 左侧：球桌组件 + 快捷场景切换 */}
+          {/* 左侧：斯诺克血量计分条 + 球桌组件 + 快捷场景切换 */}
           <div className="flex flex-col gap-4">
+            {/* 斯诺克规则血量条（得分扣对手血，犯规按 4~7 分扣玩家自身血） */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 rounded-xl border border-slate-800 bg-[#0F1926] px-4 py-2.5">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-emerald-300">玩家 HP（犯规扣自身）</span>
+                  <span className="font-mono text-sm font-semibold text-white">{playerHp} / 100</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{ width: `${playerHp}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center gap-1 px-2 text-center">
+                <span className="text-[11px] font-light text-slate-300">
+                  {lastHpNote || '红1 · 黄2 · 绿3 · 棕4 · 蓝5 · 粉6 · 黑7'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerHp(100);
+                    setEnemyHp(100);
+                    setLastHpNote('');
+                  }}
+                  className="text-[10px] text-slate-400 underline hover:text-white"
+                >
+                  重置血量
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono text-sm font-semibold text-white">{enemyHp} / 100</span>
+                  <span className="font-medium text-rose-300">对手 HP（得分扣对方）</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="ml-auto h-full bg-rose-500 transition-all duration-300"
+                    style={{ width: `${enemyHp}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
             <TableStage
               phase={phase}
               redsLeft={6}

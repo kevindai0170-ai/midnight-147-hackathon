@@ -1,11 +1,15 @@
 import type { BallColor } from '../../shared/types';
 import {
+  BALL_PALETTE,
+  BALL_POINTS,
   BALL_RADIUS,
   MAX_SIMULATION_MS,
+  OFFICIAL_COLOR_SPOTS,
   PHYSICS_SUBSTEPS,
   PLAY_AREA,
   POCKETS,
   STOP_SPEED_THRESHOLD,
+  normToWorld,
 } from './constants';
 import type { InitialBallSpec } from '../presets/breakBranches';
 
@@ -35,6 +39,12 @@ export interface ShotOutcomeSummary {
   cueBallPotted: boolean;
   targetPotted: boolean;
   foul: boolean;
+  /** 严格按斯诺克规则算出的合法得分（红1~黑7），扣对手血量 */
+  pointsScored: number;
+  /** 严格按斯诺克规则算出的犯规罚分（最低4分、最高7分），扣玩家自身血量 */
+  foulPoints: number;
+  /** 斯诺克犯规裁判说明 */
+  foulReason?: string;
   cushionHits: number;
   cueBallFinalX: number;
   cueBallFinalY: number;
@@ -312,27 +322,107 @@ export class SnookerPhysicsWorld {
     return false;
   }
 
-  buildOutcome(): ShotOutcomeSummary {
+  /**
+   * 严格按斯诺克规则结算本杆得分与犯规罚分：
+   * - 必须先碰到目标球（当前默认目标球为红球 ballOn = 'red'）
+   * - 空杆未碰球：犯规，罚分 max(4, 目标球分) = 4
+   * - 先碰非目标球：犯规，罚分 max(4, 首碰球分, 进袋球分)
+   * - 白球落袋：犯规，罚分 max(4, 首碰球分, 进袋球分)
+   * - 误进非目标彩球：犯规，罚分 max(4, 误进球分, 首碰球分)
+   * - 合法进球（无犯规）：得分 = 所有进袋目标球分值之和（红球每颗 1 分）
+   */
+  buildOutcome(ballOn: BallColor | 'any_color' = 'red'): ShotOutcomeSummary {
     const cue = this.getCueBall();
-    const targetPotted = this.balls.some((b) => b.isTarget && b.potted);
-    const wrongBallPotted = this.balls.some((b) => b.color !== 'cue' && !b.isTarget && b.potted);
-    const hitWrongFirst =
-      this.firstHitBall !== null &&
-      this.balls.some((b) => b.isTarget) &&
-      !this.balls.some((b) => b.isTarget && b.color === this.firstHitBall);
+    const isBallValidOn = (c: BallColor) =>
+      ballOn === 'any_color' ? c !== 'red' : c === ballOn;
 
-    const foul = this.cueBallPotted || wrongBallPotted || hitWrongFirst;
+    const ballOnValue = ballOn === 'any_color' ? 4 : BALL_POINTS[ballOn];
+    const firstHitValue = this.firstHitBall ? BALL_POINTS[this.firstHitBall] : 0;
+    const maxPottedValue = this.pottedBalls.reduce(
+      (acc, c) => Math.max(acc, BALL_POINTS[c]),
+      0,
+    );
+
+    const wrongPotted = this.pottedBalls.filter((c) => !isBallValidOn(c));
+    const multiDifferentColors =
+      ballOn === 'any_color' && new Set(this.pottedBalls).size > 1;
+
+    let foul = false;
+    let foulReason: string | undefined;
+
+    if (this.cueBallPotted) {
+      foul = true;
+      foulReason = '白球落袋';
+    } else if (this.firstHitBall === null) {
+      foul = true;
+      foulReason = '未碰到目标球';
+    } else if (!isBallValidOn(this.firstHitBall)) {
+      foul = true;
+      foulReason = `先碰${BALL_PALETTE[this.firstHitBall].label}`;
+    } else if (wrongPotted.length > 0) {
+      foul = true;
+      foulReason = `误进${BALL_PALETTE[wrongPotted[0]].label}`;
+    } else if (multiDifferentColors) {
+      foul = true;
+      foulReason = '同时打进多颗彩球';
+    }
+
+    const foulPoints = foul
+      ? Math.max(4, ballOnValue, firstHitValue, maxPottedValue)
+      : 0;
+
+    const validPotted = this.pottedBalls.filter((c) => isBallValidOn(c));
+    const pointsScored = foul
+      ? 0
+      : validPotted.reduce((sum, c) => sum + BALL_POINTS[c], 0);
 
     return {
       firstHitBall: this.firstHitBall,
       pottedBalls: [...this.pottedBalls],
       cueBallPotted: this.cueBallPotted,
-      targetPotted: targetPotted && !this.cueBallPotted,
+      targetPotted: !foul && validPotted.length > 0,
       foul,
+      pointsScored,
+      foulPoints,
+      foulReason,
       cushionHits: this.cushionHits,
       cueBallFinalX: cue?.x ?? PLAY_AREA.left + PLAY_AREA.width * 0.3,
       cueBallFinalY: cue?.y ?? PLAY_AREA.top + PLAY_AREA.height * 0.5,
     };
+  }
+
+  /**
+   * 遵循斯诺克规则：只要台面仍有红球，落袋的彩球立即放回官方置球点（若点位被占则微偏移空位）
+   */
+  respotPottedColors(): void {
+    const redsRemaining = this.balls.some((b) => b.color === 'red' && !b.potted);
+    if (!redsRemaining) return;
+
+    for (const b of this.balls) {
+      if (b.color === 'cue' || b.color === 'red' || !b.potted) continue;
+      const spotNorm = OFFICIAL_COLOR_SPOTS[b.color];
+      const spotWorld = normToWorld(spotNorm.x, spotNorm.y);
+      let rx = spotWorld.x;
+      const ry = spotWorld.y;
+
+      // 若原置球点被其他球占住，沿水平方向微找最近空位避免重叠
+      for (let tries = 0; tries < 10; tries++) {
+        const occupied = this.balls.some(
+          (other) =>
+            other.id !== b.id &&
+            !other.potted &&
+            Math.hypot(other.x - rx, other.y - ry) < BALL_RADIUS * 2.1,
+        );
+        if (!occupied) break;
+        rx -= BALL_RADIUS * 2.2;
+      }
+
+      b.potted = false;
+      b.x = rx;
+      b.y = ry;
+      b.vx = 0;
+      b.vy = 0;
+    }
   }
 }
 

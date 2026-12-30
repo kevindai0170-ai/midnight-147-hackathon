@@ -152,8 +152,18 @@ export interface PhysicsShotResult {
   potted: boolean;
   /** 塞尔比解球专用：白球是否首次合法撞击到目标红球 */
   escaped: boolean;
-  /** 是否白球落袋或先碰非法球 */
+  /** 是否发生斯诺克犯规（白球落袋 / 空杆 / 先碰非目标球 / 误进非目标球） */
   foul: boolean;
+  /** 真实斯诺克得分（红1/黄2/绿3/棕4/蓝5/粉6/黑7），用于扣减对手血量 */
+  pointsScored: number;
+  /** 真实斯诺克犯规罚分（最低4分，最高7分），用于扣减玩家自身血量 */
+  foulPoints: number;
+  /** 斯诺克犯规具体原因（无犯规时为空） */
+  foulReason?: string;
+  /** 玩家血量变化（犯规时扣自身血量，为负数，如 -4 ~ -7） */
+  playerHpDelta: number;
+  /** 对手血量变化（得分时扣对手血量，为负数，如 -1 ~ -7） */
+  enemyHpDelta: number;
   /** 实际碰到的第一颗球（便于调试与战报复盘） */
   firstHitBall?: BallColor | null;
   /** 白球最终停驻归一化坐标 */

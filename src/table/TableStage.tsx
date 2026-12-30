@@ -14,6 +14,7 @@ import {
   D_CENTER_Y,
   D_RADIUS,
   D_ZONE_LABELS,
+  OFFICIAL_COLOR_SPOTS,
   PLAY_AREA,
   POCKETS,
   clampToDZone,
@@ -268,7 +269,12 @@ export function TableStage({
     if (lastAnim.animType === 'selby_snooker_defense') {
       const targetPreset = FIXED_SHOT_PRESETS[lastAnim.targetEscapePresetId ?? 'selby_escape_1'];
       const balls = createBallsFromPreset(targetPreset);
-      const startCue = normToWorld(0.58, 0.36);
+      // 从白球当前真实停位出发，保持台面 6 彩球 + 同颗红球 100% 一致，不凭空增减任何球！
+      const currCue = worldRef.current.getCueBall();
+      const startCue =
+        currCue && !currCue.potted
+          ? { x: currCue.x, y: currCue.y }
+          : normToWorld(0.42, 0.34);
       const destCue = normToWorld(targetPreset.cueBallNorm.x, targetPreset.cueBallNorm.y);
       const animBalls = balls.map((b) =>
         b.color === 'cue' ? { ...b, x: startCue.x, y: startCue.y } : b,
@@ -309,12 +315,18 @@ export function TableStage({
         ? { x: PLAY_AREA.left + PLAY_AREA.width * 0.68, y: PLAY_AREA.bottom - BALL_RADIUS }
         : undefined;
 
+    // 卡牌演出同样保持完整 6 颗官方点位彩球，符合斯诺克台面一致性
+    const standardColors: Array<{ id: string; color: BallColor; x: number; y: number }> = (
+      ['green', 'brown', 'yellow', 'blue', 'pink', 'black'] as Array<Exclude<BallColor, 'red'>>
+    )
+      .filter((c) => c !== ballColor)
+      .map((c) => ({ id: `std_${c}`, color: c, ...normToWorld(OFFICIAL_COLOR_SPOTS[c].x, OFFICIAL_COLOR_SPOTS[c].y) }));
+
     worldRef.current.loadBalls(
       [
         { id: 'cue', color: 'cue', x: cueStart.x, y: cueStart.y },
         { id: 'anim_target', color: ballColor, x: targetStart.x, y: targetStart.y, isTarget: true },
-        { id: 'decor_blue', color: 'blue', ...normToWorld(0.48, 0.62) },
-        { id: 'decor_black', color: 'black', ...normToWorld(0.86, 0.52) },
+        ...standardColors,
       ],
       1.1,
     );
@@ -440,8 +452,13 @@ export function TableStage({
 
         if (finished && activeRequestRef.current) {
           const req = activeRequestRef.current;
-          const outcome = world.buildOutcome();
+          const outcome = world.buildOutcome('red');
+          // 斯诺克规则：仍有红球在台时，落袋的彩球立即复位至官方点位
+          world.respotPottedColors();
           const finalNorm = worldToNorm(outcome.cueBallFinalX, outcome.cueBallFinalY);
+
+          const playerHpDelta = outcome.foul ? -outcome.foulPoints : 0;
+          const enemyHpDelta = !outcome.foul && outcome.pointsScored > 0 ? -outcome.pointsScored : 0;
 
           if (req.mode === 'break_free') {
             const meta = strikeMetaRef.current;
@@ -451,32 +468,55 @@ export function TableStage({
               meta.tipX,
               meta.tipY,
             );
-            soundManager.playSfx('result.win.match', 0.7);
-            showCornerNotice(outcome.cueBallPotted ? '犯规，球权转换' : '开球完成');
+            if (outcome.foul) {
+              soundManager.playSfx('foul.miss', 0.8);
+              showCornerNotice(
+                `犯规（${outcome.foulReason ?? '开球犯规'}），扣除自身 ${outcome.foulPoints} 血量，球权转换`,
+              );
+            } else if (outcome.pointsScored > 0) {
+              soundManager.playSfx('result.win.match', 0.75);
+              showCornerNotice(`开球进袋得分 +${outcome.pointsScored}，扣除对手 ${outcome.pointsScored} 血量`);
+            } else {
+              soundManager.playSfx('result.win.match', 0.5);
+              showCornerNotice('正常击球，球权转换');
+            }
             onShotComplete({
               requestId: req.requestId,
               mode: req.mode,
               breakResult,
               potted: outcome.targetPotted,
               escaped: false,
-              foul: outcome.cueBallPotted,
+              foul: outcome.foul,
+              pointsScored: outcome.pointsScored,
+              foulPoints: outcome.foulPoints,
+              foulReason: outcome.foulReason,
+              playerHpDelta,
+              enemyHpDelta,
               firstHitBall: outcome.firstHitBall,
               cueBallFinalPos: finalNorm,
-              summaryText: breakResult.summaryText,
+              summaryText: outcome.foul
+                ? `犯规（${outcome.foulReason}），扣自身 ${outcome.foulPoints} 血`
+                : outcome.pointsScored > 0
+                  ? `开球得分 +${outcome.pointsScored}，扣对手 ${outcome.pointsScored} 血`
+                  : '正常击球，球权转换',
             });
           } else if (req.mode === 'selby_escape') {
             const escaped = !outcome.foul && outcome.firstHitBall === 'red';
             if (escaped) {
               soundManager.playSfx('escape.success', 0.85);
-              showToast('解球成功！', '#34D399', '获得利用卡牌直接击败塞尔比的机会！');
+              showCornerNotice(
+                outcome.pointsScored > 0
+                  ? `解球并进红球，扣除对手 ${outcome.pointsScored} 血量`
+                  : '解球成功',
+              );
             } else {
+              const penalty = Math.max(4, outcome.foulPoints);
               soundManager.playSfx('foul.miss', 0.8);
-              showToast(
-                outcome.cueBallPotted ? '白球落袋 · 罚分！' : '未解到红球 · 罚分！',
-                '#E11D48',
-                '塞尔比回复少许血量并切回常态',
+              showCornerNotice(
+                `犯规（${outcome.foulReason ?? '未解到红球'}），扣除自身 ${penalty} 血量，球权转换`,
               );
             }
+            const escapeFoulPts = escaped ? 0 : Math.max(4, outcome.foulPoints);
             onShotComplete({
               requestId: req.requestId,
               mode: req.mode,
@@ -484,19 +524,23 @@ export function TableStage({
               potted: outcome.targetPotted,
               escaped,
               foul: !escaped,
+              pointsScored: escaped ? outcome.pointsScored : 0,
+              foulPoints: escapeFoulPts,
+              foulReason: escaped ? undefined : (outcome.foulReason ?? '未解到红球'),
+              playerHpDelta: escaped ? 0 : -escapeFoulPts,
+              enemyHpDelta: escaped && outcome.pointsScored > 0 ? -outcome.pointsScored : 0,
               firstHitBall: outcome.firstHitBall,
               cueBallFinalPos: finalNorm,
               summaryText: escaped
-                ? '一库解到红球！转入卡牌对战获得直接击败塞尔比的机会。'
-                : `解球失败（首碰：${outcome.firstHitBall ?? '空杆'}），给塞尔比罚分。`,
+                ? '解球成功'
+                : `犯规（${outcome.foulReason ?? '未解到红球'}），扣自身 ${escapeFoulPts} 血`,
             });
           } else {
             const potted = outcome.targetPotted && !outcome.foul;
             if (potted) {
               soundManager.playSfx('result.win.match', 0.9);
-              showToast(
-                req.mode === 'second_aim_only' ? '进袋' : '一杆进袋 · 获胜',
-                '#E2B857',
+              showCornerNotice(
+                `得分 +${outcome.pointsScored}，扣除对手 ${outcome.pointsScored} 血量`,
               );
               onShotComplete({
                 requestId: req.requestId,
@@ -505,18 +549,23 @@ export function TableStage({
                 potted: true,
                 escaped: false,
                 foul: false,
+                pointsScored: outcome.pointsScored,
+                foulPoints: 0,
+                playerHpDelta: 0,
+                enemyHpDelta,
                 firstHitBall: outcome.firstHitBall,
                 cueBallFinalPos: finalNorm,
-                summaryText:
-                  req.mode === 'second_aim_only'
-                    ? '后手首杆成功打进，抢得先手进入卡牌对战！'
-                    : '斩杀球打进，直接获胜！',
+                summaryText: `合法进袋，得分 +${outcome.pointsScored}，扣对手 ${outcome.pointsScored} 血`,
               });
             } else {
-              soundManager.playSfx('player.miss.soft', 0.85);
+              soundManager.playSfx(outcome.foul ? 'foul.miss' : 'player.miss.soft', 0.85);
               const stopNorm =
                 req.fixedCueStopPos ??
                 (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.fixedCueStopPos : undefined);
+
+              const noticeText = outcome.foul
+                ? `犯规（${outcome.foulReason}），扣除自身 ${outcome.foulPoints} 血量，球权转换`
+                : '正常击球，球权转换';
 
               const missResult: PhysicsShotResult = {
                 requestId: req.requestId,
@@ -525,9 +574,14 @@ export function TableStage({
                 potted: false,
                 escaped: false,
                 foul: outcome.foul,
+                pointsScored: 0,
+                foulPoints: outcome.foulPoints,
+                foulReason: outcome.foulReason,
+                playerHpDelta,
+                enemyHpDelta: 0,
                 firstHitBall: outcome.firstHitBall,
                 cueBallFinalPos: stopNorm ?? finalNorm,
-                summaryText: '正常击球，球权转换',
+                summaryText: noticeText,
               };
 
               if (stopNorm && req.mode === 'finisher_shot') {
@@ -544,13 +598,13 @@ export function TableStage({
                     durationMs: 420,
                     pendingResult: missResult,
                   };
-                  showCornerNotice('正常击球，球权转换');
+                  showCornerNotice(noticeText);
                 } else {
-                  showCornerNotice('正常击球，球权转换');
+                  showCornerNotice(noticeText);
                   onShotComplete(missResult);
                 }
               } else {
-                showCornerNotice('正常击球，球权转换');
+                showCornerNotice(noticeText);
                 onShotComplete(missResult);
               }
             }

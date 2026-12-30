@@ -44,6 +44,30 @@ export const MAX_SIMULATION_MS = 4000;
 export const STOP_SPEED_THRESHOLD = 0.08;
 export const PHYSICS_SUBSTEPS = 6;
 
+/** 斯诺克官方球分表（得分扣对手血，犯规罚分扣自身血且最低 4 分） */
+export const BALL_POINTS: Record<BallColor, number> = {
+  red: 1,
+  yellow: 2,
+  green: 3,
+  brown: 4,
+  blue: 5,
+  pink: 6,
+  black: 7,
+};
+
+/** 斯诺克 6 色彩球官方标准点位（归一化 0~1，只要台面仍有红球，6 色彩球始终保持在台上） */
+export const OFFICIAL_COLOR_SPOTS: Record<
+  Exclude<BallColor, 'red'>,
+  { x: number; y: number }
+> = {
+  green: { x: 0.215, y: 0.31 },
+  brown: { x: 0.215, y: 0.50 },
+  yellow: { x: 0.215, y: 0.69 },
+  blue: { x: 0.50, y: 0.50 },
+  pink: { x: 0.71, y: 0.50 },
+  black: { x: 0.91, y: 0.50 },
+};
+
 /** 斯诺克球视觉配色表（严格对齐像素模拟图） */
 export const BALL_PALETTE: Record<
   BallColor | 'cue',
