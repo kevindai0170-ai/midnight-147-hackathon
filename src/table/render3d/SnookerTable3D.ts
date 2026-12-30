@@ -91,8 +91,9 @@ export class SnookerTable3D {
   private feltPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_R_3D);
 
   private ballNodes = new Map<string, Ball3DNode>();
-  private ballGeo = new THREE.SphereGeometry(BALL_R_3D, 28, 20);
-  private ballMaterials = new Map<BallColor | 'cue', THREE.MeshPhysicalMaterial>();
+  // 低面数球体 + 像素化渲染缓冲，呈现独特 16-bit 复古像素 3D 美术风格
+  private ballGeo = new THREE.SphereGeometry(BALL_R_3D, 14, 10);
+  private ballMaterials = new Map<BallColor | 'cue', THREE.MeshStandardMaterial>();
 
   private cueGroup = new THREE.Group();
   private strikeAnimMs = 0;
@@ -107,7 +108,7 @@ export class SnookerTable3D {
   private targetRingMesh: THREE.Mesh;
   private stopMarkerMesh: THREE.Mesh;
   private dZoneOverlayGroup = new THREE.Group();
-  private dZoneBandMeshes: Record<DZoneRegion, THREE.Mesh>;
+  private dZoneBandMeshes: { D_TOP: THREE.Mesh; D_BOT: THREE.Mesh };
 
   // 3D 火花粒子
   private sparks: Spark3D[] = [];
@@ -121,23 +122,27 @@ export class SnookerTable3D {
   constructor(container: HTMLElement) {
     this.container = container;
 
-    // 1. WebGL 渲染器（抗锯齿 + 柔和阴影 + 电影感色调映射）
+    // 1. 像素风 WebGL 渲染器（关闭抗锯齿 + 复古低分辨率内部缓冲 + 最近邻像素放大）
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(1);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.12;
 
     const w = container.clientWidth || 960;
     const h = container.clientHeight || 540;
-    this.renderer.setSize(w, h, false);
+    const aspect = w / h;
+    const pixelH = 260;
+    const pixelW = Math.max(320, Math.round(pixelH * aspect));
+    this.renderer.setSize(pixelW, pixelH, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.imageRendering = 'pixelated';
     container.appendChild(this.renderer.domElement);
 
     // 2. 场景与雨夜球厅深邃氛围雾
@@ -229,9 +234,12 @@ export class SnookerTable3D {
     if (this.disposed) return;
     const w = this.container.clientWidth || 960;
     const h = this.container.clientHeight || 540;
-    this.camera.aspect = w / h;
+    const aspect = w / h;
+    const pixelH = 260;
+    const pixelW = Math.max(320, Math.round(pixelH * aspect));
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h, false);
+    this.renderer.setSize(pixelW, pixelH, false);
   }
 
   /** 将屏幕指针射线投射到球桌平面，返回 2D 物理像素坐标 */
@@ -399,18 +407,14 @@ export class SnookerTable3D {
       this.stopMarkerMesh.visible = false;
     }
 
-    // 2. D 区 3 分区调试覆盖层
+    // 2. D 区 2 分区（D上区 / D下区）覆盖层
     this.dZoneOverlayGroup.visible = state.isBreakMode;
     if (state.isBreakMode) {
-      (['D_TOP', 'D_MID', 'D_BOT'] as DZoneRegion[]).forEach((region) => {
-        const mesh = this.dZoneBandMeshes[region];
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        if (state.showDZoneDebug) {
-          mat.opacity = state.activeDZone === region ? 0.42 : 0.18;
-        } else {
-          mat.opacity = 0.08;
-        }
-      });
+      const topMat = this.dZoneBandMeshes.D_TOP.material as THREE.MeshBasicMaterial;
+      const botMat = this.dZoneBandMeshes.D_BOT.material as THREE.MeshBasicMaterial;
+      const isTop = state.activeDZone === 'D_TOP';
+      topMat.opacity = isTop ? 0.36 : 0.12;
+      botMat.opacity = isTop ? 0.12 : 0.36;
     }
 
     // 3. 3D 球杆位置与出杆前冲动效
@@ -801,27 +805,24 @@ export class SnookerTable3D {
 
     for (const c of colors) {
       if (c === 'cue') {
-        // 职业斯诺克 6 点花纹白球（转动时能一眼看出高低杆/左右塞旋转！）
         const tex = this.createSpottedCueTexture();
         this.ballMaterials.set(
           c,
-          new THREE.MeshPhysicalMaterial({
+          new THREE.MeshStandardMaterial({
             map: tex,
-            roughness: 0.11,
-            metalness: 0.02,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.05,
+            roughness: 0.32,
+            metalness: 0.04,
+            flatShading: false,
           }),
         );
       } else {
         this.ballMaterials.set(
           c,
-          new THREE.MeshPhysicalMaterial({
+          new THREE.MeshStandardMaterial({
             color: BALL_PALETTE[c].main,
-            roughness: 0.12,
-            metalness: 0.02,
-            clearcoat: 1.0,
-            clearcoatRoughness: 0.06,
+            roughness: 0.34,
+            metalness: 0.05,
+            flatShading: false,
           }),
         );
       }
@@ -857,14 +858,14 @@ export class SnookerTable3D {
     this.scene.add(this.cueGroup);
   }
 
-  private buildDZoneOverlay(): Record<DZoneRegion, THREE.Mesh> {
+  private buildDZoneOverlay(): { D_TOP: THREE.Mesh; D_BOT: THREE.Mesh } {
     const dRadius3D = D_RADIUS * WORLD_SCALE;
     const baulkX3D = pxTo3DX(BAULK_X);
     const dCenterZ3D = pxTo3DZ(D_CENTER_Y);
 
     const makeBand = (zMinFrac: number, zMaxFrac: number, color: string) => {
       const shape = new THREE.Shape();
-      const steps = 24;
+      const steps = 20;
       const pts: THREE.Vector2[] = [];
       for (let i = 0; i <= steps; i++) {
         const yFrac = zMinFrac + (zMaxFrac - zMinFrac) * (i / steps);
@@ -895,77 +896,76 @@ export class SnookerTable3D {
     };
 
     return {
-      D_TOP: makeBand(-1, -0.33, '#34D399'),
-      D_MID: makeBand(-0.33, 0.33, '#E2B857'),
-      D_BOT: makeBand(0.33, 1, '#38BDF8'),
+      D_TOP: makeBand(-1, 0, '#34D399'),
+      D_BOT: makeBand(0, 1, '#38BDF8'),
     };
   }
 
   private createFeltTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
-    c.width = 1024;
-    c.height = 512;
+    c.width = 256;
+    c.height = 128;
     const ctx = c.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
 
-    // 深祖母绿底色 + 中心柔和照明渐变
-    const grad = ctx.createRadialGradient(512, 256, 30, 512, 256, 560);
-    grad.addColorStop(0, '#146A4F');
-    grad.addColorStop(0.6, '#0F523E');
-    grad.addColorStop(1, '#093829');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1024, 512);
-
-    // 台呢微纤维噪点（赋予真实绒布质感）
-    for (let i = 0; i < 18000; i++) {
-      const x = Math.random() * 1024;
-      const y = Math.random() * 512;
-      ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.035)';
-      ctx.fillRect(x, y, 2, 1);
+    // 16-bit 像素棋盘格色阶台呢（匹配雨夜球厅像素画风）
+    const colors = ['#15634B', '#11543F', '#0E4937', '#0B3C2D'];
+    for (let y = 0; y < 128; y += 2) {
+      for (let x = 0; x < 256; x += 2) {
+        const dx = (x - 128) / 128;
+        const dy = (y - 64) / 64;
+        const dist = Math.hypot(dx * 0.85, dy);
+        const checker = ((x >> 1) + (y >> 1)) & 1;
+        const idx = Math.min(3, Math.max(0, Math.floor(dist * 2.4 + checker * 0.45)));
+        ctx.fillStyle = colors[idx];
+        ctx.fillRect(x, y, 2, 2);
+      }
     }
 
-    // 开球线与 D 区白线
-    const bx = 0.215 * 1024;
-    const dy = 0.5 * 512;
-    const dr = 0.19 * 512;
+    // 像素风格开球线与 D 区白线
+    const bx = Math.round(0.215 * 256);
+    const dy = 64;
+    const dr = Math.round(0.19 * 128);
 
-    ctx.strokeStyle = 'rgba(241, 245, 249, 0.45)';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(bx, 0);
-    ctx.lineTo(bx, 512);
-    ctx.stroke();
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.55)';
+    ctx.fillRect(bx, 0, 1, 128);
 
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.55)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(bx, dy, dr, Math.PI * 0.5, Math.PI * 1.5);
     ctx.stroke();
 
-    // 置球点（中、粉、黑）
-    ctx.fillStyle = 'rgba(241, 245, 249, 0.55)';
+    // 像素置球点
     for (const nx of [0.5, 0.71, 0.91]) {
-      ctx.beginPath();
-      ctx.arc(nx * 1024, dy, 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(Math.round(nx * 256) - 1, dy - 1, 2, 2);
     }
 
     const tex = new THREE.CanvasTexture(c);
-    tex.anisotropy = 8;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
   private createWoodTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 128;
+    c.width = 128;
+    c.height = 32;
     const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#4B2512';
-    ctx.fillRect(0, 0, 512, 128);
-    for (let y = 0; y < 128; y += 2) {
-      const shade = 25 + Math.sin(y * 0.18) * 12 + Math.random() * 10;
-      ctx.fillStyle = `rgba(${Math.round(90 + shade)}, ${Math.round(40 + shade * 0.4)}, 18, 0.45)`;
-      ctx.fillRect(0, y, 512, 2);
+    const palette = ['#4A2411', '#3E1C0C', '#592D16', '#331508'];
+    for (let y = 0; y < 32; y += 2) {
+      for (let x = 0; x < 128; x += 4) {
+        const idx = (Math.floor(y / 4) + ((x * 7 + y * 3) % 5 === 0 ? 1 : 0)) % palette.length;
+        ctx.fillStyle = palette[idx];
+        ctx.fillRect(x, y, 4, 2);
+      }
     }
     const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -974,28 +974,28 @@ export class SnookerTable3D {
 
   private createSpottedCueTexture(): THREE.CanvasTexture {
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 128;
+    c.width = 64;
+    c.height = 32;
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#F6F4EE';
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillRect(0, 0, 64, 32);
 
-    // 6 个职业斯诺克红点标记，滚动与旋转肉眼清晰可见
     ctx.fillStyle = '#DC2626';
     const dots = [
-      [64, 64],
-      [128, 64],
-      [192, 64],
-      [0, 64],
-      [128, 16],
-      [128, 112],
+      [16, 16],
+      [32, 16],
+      [48, 16],
+      [0, 16],
+      [32, 4],
+      [32, 28],
     ];
     for (const [x, y] of dots) {
-      ctx.beginPath();
-      ctx.arc(x, y, 7, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(x - 2, y - 2, 4, 4);
     }
     const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }

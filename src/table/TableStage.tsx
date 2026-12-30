@@ -25,7 +25,9 @@ import {
 } from './physics/constants';
 import { SnookerPhysicsWorld } from './physics/engine';
 import {
+  type ScriptedBreakPlan,
   createBreakRackBalls,
+  getScriptedBreakPlan,
   resolveBreakBranch,
 } from './presets/breakBranches';
 import { FIXED_SHOT_PRESETS, createBallsFromPreset } from './presets/shotPresets';
@@ -59,6 +61,28 @@ interface CueGlideAnim {
   elapsedMs: number;
   durationMs: number;
   pendingResult: PhysicsShotResult;
+}
+
+interface CompiledBallTrack {
+  ballId: string;
+  delayMs: number;
+  durationMs: number;
+  points: Array<{ x: number; y: number; railHit?: boolean }>;
+  cumLengths: number[];
+  totalLength: number;
+  firedRailIndices: Set<number>;
+}
+
+interface AutoBreakSimState {
+  req: PhysicsShotRequest;
+  plan: ScriptedBreakPlan;
+  dZone: DZoneRegion;
+  cueStart: { x: number; y: number };
+  impactWorld: { x: number; y: number };
+  tracks: CompiledBallTrack[];
+  elapsedMs: number;
+  totalDurationMs: number;
+  impactFired: boolean;
 }
 
 interface ToastPopup {
@@ -99,7 +123,7 @@ export function TableStage({
 
   const [cameraMode, setCameraMode] = useState<CameraMode3D>('broadcast_3d');
   const [powerPercent, setPowerPercent] = useState(55);
-  const [dZone, setDZone] = useState<DZoneRegion>('D_MID');
+  const [dZone, setDZone] = useState<DZoneRegion>('D_BOT');
   const [shotLocked, setShotLocked] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [toast, setToast] = useState<ToastPopup | null>(null);
@@ -114,6 +138,7 @@ export function TableStage({
   const shakeRef = useRef(0);
   const activeScriptRef = useRef<ActiveScriptAnim | null>(null);
   const cueGlideRef = useRef<CueGlideAnim | null>(null);
+  const autoBreakSimRef = useRef<AutoBreakSimState | null>(null);
   const handledAnimIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<PhysicsShotRequest | null>(null);
   const strikeMetaRef = useRef<{
@@ -188,6 +213,7 @@ export function TableStage({
     activeRequestRef.current = pendingShot;
     activeScriptRef.current = null;
     cueGlideRef.current = null;
+    autoBreakSimRef.current = null;
     setOverlayBanner(null);
     setCornerNotice(null);
     setShotLocked(false);
@@ -196,11 +222,16 @@ export function TableStage({
       const rack = createBreakRackBalls();
       worldRef.current.loadBalls(rack, 1.05);
       const cue = worldRef.current.getCueBall();
-      if (cue) setDZone(getDZoneRegion(cue.y));
-      aimAngleRef.current = 0;
-      setPowerPercent(68);
+      if (cue) {
+        const initZone = getDZoneRegion(cue.y);
+        setDZone(initZone);
+        const plan = getScriptedBreakPlan(initZone);
+        const imp = normToWorld(plan.impactNorm.x, plan.impactNorm.y);
+        aimAngleRef.current = Math.atan2(imp.y - cue.y, imp.x - cue.x);
+      }
+      setPowerPercent(72);
       setCameraMode('broadcast_3d');
-      setStatusBanner('先手开球：在 D 区拖动白球，调整力度后瞄准出杆（3 分区 × 2 档力度 = 6 分支）');
+      setStatusBanner('开球：仅需将白球放在 D上区 或 D下区，按空格即可自动开球');
       return;
     }
 
@@ -361,14 +392,105 @@ export function TableStage({
     soundManager.playSfx('cue.strike.medium', lastAnim.isCrit ? 0.95 : 0.65);
   }, [lastAnim]);
 
-  // 真实物理出杆
+  // 快捷将白球放入 D上区 或 D下区（无需手动瞄准）
+  const placeCueInZone = useCallback((zone: 'D_TOP' | 'D_BOT') => {
+    if (!isBreakMode || shotLocked) return;
+    const cue = worldRef.current.getCueBall();
+    if (!cue) return;
+    const targetX = BAULK_X - D_RADIUS * 0.42;
+    const targetY = zone === 'D_TOP' ? D_CENTER_Y - D_RADIUS * 0.45 : D_CENTER_Y + D_RADIUS * 0.45;
+    const clamped = clampToDZone(targetX, targetY);
+    cue.x = clamped.x;
+    cue.y = clamped.y;
+    setDZone(zone);
+    const plan = getScriptedBreakPlan(zone);
+    const imp = normToWorld(plan.impactNorm.x, plan.impactNorm.y);
+    aimAngleRef.current = Math.atan2(imp.y - cue.y, imp.x - cue.x);
+  }, [isBreakMode, shotLocked]);
+
+  // 真实物理出杆（开球模式按空格自动按预设轨迹开球，无需选方向/击球点）
   const fireShot = useCallback(() => {
     const req = activeRequestRef.current;
-    if (!req || shotLocked || worldRef.current.isSimulating || cueGlideRef.current) return;
+    if (
+      !req ||
+      shotLocked ||
+      worldRef.current.isSimulating ||
+      cueGlideRef.current ||
+      autoBreakSimRef.current
+    ) {
+      return;
+    }
 
     const cue = worldRef.current.getCueBall();
     if (!cue || cue.potted) return;
 
+    // 1. 开球模式：仅由 D上区 / D下区 决定，自动模拟所有球运动轨迹直到形成目标球型
+    if (req.mode === 'break_free') {
+      const usedDZone = getDZoneRegion(cue.y);
+      const plan = getScriptedBreakPlan(usedDZone);
+      const impactWorld = normToWorld(plan.impactNorm.x, plan.impactNorm.y);
+      aimAngleRef.current = Math.atan2(impactWorld.y - cue.y, impactWorld.x - cue.x);
+
+      const tracks: CompiledBallTrack[] = [];
+      let maxTrackEnd = 0;
+
+      for (const tr of plan.trajectories) {
+        const b = worldRef.current.balls.find((item) => item.id === tr.ballId);
+        if (!b) continue;
+        const startPt =
+          tr.ballId === 'cue'
+            ? { x: impactWorld.x, y: impactWorld.y }
+            : { x: b.x, y: b.y };
+
+        const pts: Array<{ x: number; y: number; railHit?: boolean }> = [startPt];
+        if (tr.waypoints) {
+          for (const wp of tr.waypoints) {
+            const w = normToWorld(wp.x, wp.y);
+            pts.push({ x: w.x, y: w.y, railHit: wp.railHit });
+          }
+        }
+        const endW = normToWorld(tr.end.x, tr.end.y);
+        pts.push({ x: endW.x, y: endW.y });
+
+        const cumLengths: number[] = [0];
+        let total = 0;
+        for (let i = 1; i < pts.length; i++) {
+          total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+          cumLengths.push(total);
+        }
+
+        tracks.push({
+          ballId: tr.ballId,
+          delayMs: tr.delayMs,
+          durationMs: tr.durationMs,
+          points: pts,
+          cumLengths,
+          totalLength: total,
+          firedRailIndices: new Set<number>(),
+        });
+        maxTrackEnd = Math.max(maxTrackEnd, tr.delayMs + tr.durationMs);
+      }
+
+      setShotLocked(true);
+      scene3dRef.current?.triggerStrikeImpulse();
+      soundManager.playSfx('cue.strike.medium', 0.85);
+      scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
+
+      autoBreakSimRef.current = {
+        req,
+        plan,
+        dZone: usedDZone,
+        cueStart: { x: cue.x, y: cue.y },
+        impactWorld,
+        tracks,
+        elapsedMs: 0,
+        totalDurationMs: plan.approachMs + maxTrackEnd + 80,
+        impactFired: false,
+      };
+      return;
+    }
+
+    // 2. 其余模式（后手首杆 / 收官杆 / 塞尔比解球）：真实物理引擎出杆
     const usedPower = req.lockPowerAndSpin
       ? (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.lockedPowerPercent ?? 58 : 58)
       : powerPercent;
@@ -431,6 +553,103 @@ export function TableStage({
       lastTs = now;
       const dtSec = dtMs / 1000;
       const world = worldRef.current;
+
+      // A0. 自动开球全轨迹模拟（D上区 / D下区 → 丝滑形成指定目标球型）
+      if (autoBreakSimRef.current) {
+        const sim = autoBreakSimRef.current;
+        sim.elapsedMs += dtMs;
+        const cue = world.getCueBall();
+
+        if (sim.elapsedMs <= sim.plan.approachMs) {
+          // 阶段 1：白球高速冲向红球堆
+          const p = Math.min(1, sim.elapsedMs / sim.plan.approachMs);
+          const ease = Math.pow(p, 0.92);
+          if (cue) {
+            cue.x = sim.cueStart.x + (sim.impactWorld.x - sim.cueStart.x) * ease;
+            cue.y = sim.cueStart.y + (sim.impactWorld.y - sim.cueStart.y) * ease;
+          }
+        } else {
+          if (!sim.impactFired) {
+            sim.impactFired = true;
+            soundManager.playSfx('ball.hit.medium', 0.95);
+            scene3dRef.current?.spawnSparks(sim.impactWorld.x, sim.impactWorld.y, '#E2B857', 16);
+            shakeRef.current = 0.95;
+          }
+
+          const afterImpactMs = sim.elapsedMs - sim.plan.approachMs;
+          for (const track of sim.tracks) {
+            const b = world.balls.find((item) => item.id === track.ballId);
+            if (!b) continue;
+            const localMs = afterImpactMs - track.delayMs;
+            if (localMs <= 0) continue;
+
+            const u = Math.min(1, localMs / track.durationMs);
+            // 台呢滑动摩擦真实减速曲线
+            const s = 1 - Math.pow(1 - u, 2.35);
+            const targetDist = s * track.totalLength;
+
+            // 沿折线段采样精确位置，并在碰库点触发碰库音效与火花
+            let segIdx = 0;
+            while (
+              segIdx < track.cumLengths.length - 2 &&
+              track.cumLengths[segIdx + 1] < targetDist
+            ) {
+              const nextWp = track.points[segIdx + 1];
+              if (nextWp.railHit && !track.firedRailIndices.has(segIdx + 1)) {
+                track.firedRailIndices.add(segIdx + 1);
+                soundManager.playSfx('rail.hit.medium', 0.65);
+                scene3dRef.current?.spawnSparks(nextWp.x, nextWp.y, '#38BDF8', 6);
+              }
+              segIdx += 1;
+            }
+
+            const segStartLen = track.cumLengths[segIdx];
+            const segEndLen = track.cumLengths[segIdx + 1];
+            const segSpan = Math.max(0.0001, segEndLen - segStartLen);
+            const segT = Math.min(1, Math.max(0, (targetDist - segStartLen) / segSpan));
+            const p0 = track.points[segIdx];
+            const p1 = track.points[segIdx + 1];
+
+            b.x = p0.x + (p1.x - p0.x) * segT;
+            b.y = p0.y + (p1.y - p0.y) * segT;
+          }
+        }
+
+        if (sim.elapsedMs >= sim.totalDurationMs) {
+          // 精确落位所有球
+          for (const track of sim.tracks) {
+            const b = world.balls.find((item) => item.id === track.ballId);
+            const lastPt = track.points[track.points.length - 1];
+            if (b && lastPt) {
+              b.x = lastPt.x;
+              b.y = lastPt.y;
+            }
+          }
+          const finalCue = world.getCueBall();
+          const finalNorm = finalCue
+            ? worldToNorm(finalCue.x, finalCue.y)
+            : { x: 0.78, y: 0.77 };
+          const breakResult = resolveBreakBranch(sim.dZone, 72, 0, 0);
+          const doneReq = sim.req;
+          autoBreakSimRef.current = null;
+          showCornerNotice('正常击球，球权转换');
+          onShotComplete({
+            requestId: doneReq.requestId,
+            mode: doneReq.mode,
+            breakResult,
+            potted: false,
+            escaped: false,
+            foul: false,
+            pointsScored: 0,
+            foulPoints: 0,
+            playerHpDelta: 0,
+            enemyHpDelta: 0,
+            firstHitBall: 'red',
+            cueBallFinalPos: finalNorm,
+            summaryText: '正常击球，球权转换',
+          });
+        }
+      }
 
       // A. 物理推进
       if (world.isSimulating) {
@@ -735,6 +954,7 @@ export function TableStage({
           !shotLocked &&
           !world.isSimulating &&
           !cueGlideRef.current &&
+          !autoBreakSimRef.current &&
           !activeScriptRef.current,
       );
 
@@ -746,10 +966,15 @@ export function TableStage({
           balls: world.balls,
           aimAngle: aimAngleRef.current,
           showCueAndAim,
-          cuePullbackNorm: (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100,
+          cuePullbackNorm: isBreakMode
+            ? 0.25
+            : (lockPowerAndSpin ? preset?.lockedPowerPercent ?? 58 : powerPercent) / 100,
           aimGuide: null,
           cameraMode: cameraModeRef.current,
-          isSimulating: world.isSimulating || Boolean(activeScriptRef.current),
+          isSimulating:
+            world.isSimulating ||
+            Boolean(autoBreakSimRef.current) ||
+            Boolean(activeScriptRef.current),
           isBreakMode,
           activeDZone: dZone,
           showDZoneDebug,
@@ -799,16 +1024,23 @@ export function TableStage({
     const pt = table3d.raycastToPhysicsPx(e.clientX, e.clientY);
     if (!pt) return;
 
-    if (
-      isBreakMode &&
-      (Math.hypot(pt.x - cue.x, pt.y - cue.y) <= BALL_RADIUS * 2.5 || isPointNearDZone(pt.x, pt.y, 16))
-    ) {
-      draggingCueRef.current = true;
-      const clamped = clampToDZone(pt.x, pt.y);
-      cue.x = clamped.x;
-      cue.y = clamped.y;
-      setDZone(getDZoneRegion(clamped.y));
-      e.currentTarget.setPointerCapture(e.pointerId);
+    // 开球模式：仅允许在 D上区 / D下区 放置白球，不需要也不响应点击瞄准出杆（统一按空格出杆）
+    if (isBreakMode) {
+      if (
+        Math.hypot(pt.x - cue.x, pt.y - cue.y) <= BALL_RADIUS * 3 ||
+        isPointNearDZone(pt.x, pt.y, 28)
+      ) {
+        draggingCueRef.current = true;
+        const clamped = clampToDZone(pt.x, pt.y);
+        cue.x = clamped.x;
+        cue.y = clamped.y;
+        const zone = getDZoneRegion(clamped.y);
+        setDZone(zone);
+        const plan = getScriptedBreakPlan(zone);
+        const imp = normToWorld(plan.impactNorm.x, plan.impactNorm.y);
+        aimAngleRef.current = Math.atan2(imp.y - cue.y, imp.x - cue.x);
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
       return;
     }
 
@@ -835,11 +1067,17 @@ export function TableStage({
     const pt = table3d.raycastToPhysicsPx(e.clientX, e.clientY);
     if (!pt) return;
 
-    if (draggingCueRef.current && isBreakMode) {
-      const clamped = clampToDZone(pt.x, pt.y);
-      cue.x = clamped.x;
-      cue.y = clamped.y;
-      setDZone(getDZoneRegion(clamped.y));
+    if (isBreakMode) {
+      if (draggingCueRef.current) {
+        const clamped = clampToDZone(pt.x, pt.y);
+        cue.x = clamped.x;
+        cue.y = clamped.y;
+        const zone = getDZoneRegion(clamped.y);
+        setDZone(zone);
+        const plan = getScriptedBreakPlan(zone);
+        const imp = normToWorld(plan.impactNorm.x, plan.impactNorm.y);
+        aimAngleRef.current = Math.atan2(imp.y - cue.y, imp.x - cue.x);
+      }
       return;
     }
 
@@ -958,49 +1196,89 @@ export function TableStage({
         )}
       </div>
 
-      {/* 底部击球控制栏（仅保留力度条与出杆按钮，已关闭击球点与杆法） */}
-      {isPhysicsInteractive && (
-        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3 md:grid-cols-[1fr_auto]">
-          {/* 力度控制 */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-300">
-                击球力度{' '}
-                {lockPowerAndSpin && (
-                  <span className="ml-1.5 rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-300">
-                    后手模式已锁定
-                  </span>
-                )}
-              </span>
-              <span className="font-mono text-sm font-bold text-[#E2B857]">{powerPercent}%</span>
+      {/* 底部控制栏：开球模式只选 D上区/D下区 + 空格自动开球；其余模式保留力度条与出杆 */}
+      {isPhysicsInteractive &&
+        (isBreakMode ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-400">选择开球区（也可直接在 D 区拖动白球）：</span>
+              <button
+                type="button"
+                disabled={shotLocked}
+                onClick={() => placeCueInZone('D_TOP')}
+                className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  dZone === 'D_TOP'
+                    ? 'border-emerald-400 bg-emerald-400/20 text-emerald-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                } disabled:opacity-40`}
+              >
+                D上区
+              </button>
+              <button
+                type="button"
+                disabled={shotLocked}
+                onClick={() => placeCueInZone('D_BOT')}
+                className={`rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  dZone !== 'D_TOP'
+                    ? 'border-sky-400 bg-sky-400/20 text-sky-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                } disabled:opacity-40`}
+              >
+                D下区
+              </button>
             </div>
-            <input
-              type="range"
-              min={15}
-              max={100}
-              value={powerPercent}
-              disabled={lockPowerAndSpin || shotLocked}
-              onChange={(e) => setPowerPercent(Number(e.target.value))}
-              className="h-2.5 w-full cursor-pointer accent-[#E2B857] disabled:cursor-not-allowed disabled:opacity-45"
-            />
-            <div className="flex justify-between text-[11px] text-slate-500">
-              <span>轻推控制 (15%)</span>
-              <span>中力 (55%)</span>
-              <span>大力炸堆 (≥65%)</span>
-            </div>
-          </div>
 
-          {/* 出杆按钮 */}
-          <button
-            type="button"
-            disabled={shotLocked}
-            onClick={fireShot}
-            className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-6 py-3 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {shotLocked ? '3D 球体滚动中...' : '出杆 (空格)'}
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              disabled={shotLocked}
+              onClick={fireShot}
+              className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-6 py-2.5 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {shotLocked ? '开球模拟中...' : '按空格自动开球'}
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-700/70 bg-[#0D1622] px-4 py-3 md:grid-cols-[1fr_auto]">
+            {/* 力度控制 */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-300">
+                  击球力度{' '}
+                  {lockPowerAndSpin && (
+                    <span className="ml-1.5 rounded bg-rose-500/20 px-1.5 py-0.5 text-[11px] text-rose-300">
+                      后手模式已锁定
+                    </span>
+                  )}
+                </span>
+                <span className="font-mono text-sm font-bold text-[#E2B857]">{powerPercent}%</span>
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={100}
+                value={powerPercent}
+                disabled={lockPowerAndSpin || shotLocked}
+                onChange={(e) => setPowerPercent(Number(e.target.value))}
+                className="h-2.5 w-full cursor-pointer accent-[#E2B857] disabled:cursor-not-allowed disabled:opacity-45"
+              />
+              <div className="flex justify-between text-[11px] text-slate-500">
+                <span>轻推控制 (15%)</span>
+                <span>中力 (55%)</span>
+                <span>大力 (≥65%)</span>
+              </div>
+            </div>
+
+            {/* 出杆按钮 */}
+            <button
+              type="button"
+              disabled={shotLocked}
+              onClick={fireShot}
+              className="rounded-lg border border-[#E2B857] bg-[#E2B857]/15 px-6 py-3 text-sm font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {shotLocked ? '3D 球体滚动中...' : '出杆 (空格)'}
+            </button>
+          </div>
+        ))}
     </div>
   );
 }

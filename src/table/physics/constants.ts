@@ -124,21 +124,16 @@ export function isPointNearDZone(x: number, y: number, pad = 22): boolean {
 }
 
 /**
- * 将 D 区自由摆放的坐标离散划分为 3 个等效区域：
- * - D_TOP: D 区上 1/3（绿球侧）
- * - D_MID: D 区中 1/3（棕球侧）
- * - D_BOT: D 区下 1/3（黄球侧）
- * 同一区域内放置白球的效果完全一致。
+ * 将 D 区自由摆放的坐标划分为 2 个区域：
+ * - D_TOP: D 上区（绿球侧）
+ * - D_BOT: D 下区（黄球侧）
  */
 export function getDZoneRegion(y: number): DZoneRegion {
-  const relY = (y - D_CENTER_Y) / D_RADIUS; // -1 (顶部) ~ +1 (底部)
-  if (relY < -0.33) return 'D_TOP';
-  if (relY > 0.33) return 'D_BOT';
-  return 'D_MID';
+  return y < D_CENTER_Y ? 'D_TOP' : 'D_BOT';
 }
 
 export const D_ZONE_LABELS: Record<DZoneRegion, string> = {
-  D_TOP: 'D区·上区（绿球侧）',
-  D_MID: 'D区·中区（棕球侧）',
-  D_BOT: 'D区·下区（黄球侧）',
+  D_TOP: 'D上区',
+  D_MID: 'D上区',
+  D_BOT: 'D下区',
 };

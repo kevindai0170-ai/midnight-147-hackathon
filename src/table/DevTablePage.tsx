@@ -56,8 +56,8 @@ export function DevTablePage() {
     requestId: 'dev_break_1',
     mode: 'break_free',
     stageIndex: 1,
-    title: '第 1 关 · 先手开球（D 区 3 分区 × 6 分支）',
-    hintText: '在 D 区内拖动白球，调整力度与打点，点击球桌或按空格出杆！',
+    title: '先手开球（仅选 D上区 / D下区 · 按空格自动开球）',
+    hintText: '将白球放在 D上区 或 D下区，按空格自动开球模拟全轨迹！',
     lockPowerAndSpin: false,
   });
   const [lastAnim, setLastAnim] = useState<TableAnimCommand | undefined>(undefined);
@@ -83,8 +83,8 @@ export function DevTablePage() {
       requestId: `dev_break_${Date.now()}`,
       mode: 'break_free',
       stageIndex: 1,
-      title: '第 1 关 · 先手开球（D 区 3 分区 × 6 分支）',
-      hintText: '拖动 D 区内白球，选择力度与九宫格打点后出杆',
+      title: '先手开球（仅选 D上区 / D下区 · 按空格自动开球）',
+      hintText: '将白球放在 D上区 或 D下区，按空格自动开球模拟全轨迹！',
       lockPowerAndSpin: false,
     });
   };
@@ -198,7 +198,7 @@ export function DevTablePage() {
                 onChange={(e) => setShowDZoneDebug(e.target.checked)}
                 className="accent-[#E2B857]"
               />
-              <span>显示 D 区 3 分区</span>
+              <span>显示 D 上/下区核对条</span>
             </label>
 
             <label className="flex cursor-pointer items-center gap-1.5 rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5">
@@ -307,7 +307,7 @@ export function DevTablePage() {
                       : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
-                  先手 D 区开球 (6分支)
+                  先手开球 (D上区 / D下区)
                 </button>
                 {PRESET_LIST.map((id) => {
                   const p = FIXED_SHOT_PRESETS[id];
