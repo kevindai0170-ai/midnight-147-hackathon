@@ -30,7 +30,13 @@ export interface SimBall {
 export interface PhysicsCallbacks {
   onBallHit?: (x: number, y: number, impactSpeed: number) => void;
   onRailHit?: (x: number, y: number, impactSpeed: number) => void;
-  onPocket?: (x: number, y: number, color: BallColor | 'cue') => void;
+  onPocket?: (
+    x: number,
+    y: number,
+    color: BallColor | 'cue',
+    isCorner: boolean,
+    entrySpeed: number,
+  ) => void;
 }
 
 export interface ShotOutcomeSummary {
@@ -167,6 +173,7 @@ export class SnookerPhysicsWorld {
           const effectiveR = p.radius * (b.color === 'cue' ? 0.92 : this.pocketAssist);
 
           if (dist < effectiveR) {
+            const entrySpeed = Math.hypot(b.vx, b.vy);
             b.potted = true;
             b.vx = 0;
             b.vy = 0;
@@ -175,7 +182,7 @@ export class SnookerPhysicsWorld {
             } else {
               this.pottedBalls.push(b.color);
             }
-            callbacks?.onPocket?.(p.x, p.y, b.color);
+            callbacks?.onPocket?.(p.x, p.y, b.color, p.isCorner, entrySpeed);
             break;
           }
         }

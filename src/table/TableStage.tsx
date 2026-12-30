@@ -209,7 +209,26 @@ export function TableStage({
 
   useEffect(() => {
     void soundManager.init();
+    const unlock = () => {
+      soundManager.unlockAndStartAmbience();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
   }, []);
+
+  // 玩家打进后弹出 3 张半透明卡牌时播放界面展开轻音效
+  const hadOverlayCardsRef = useRef(false);
+  useEffect(() => {
+    const hasCards = Boolean(overlayCards && overlayCards.length > 0);
+    if (hasCards && !hadOverlayCardsRef.current) {
+      soundManager.playSfx('ui.open', 0.7);
+    }
+    hadOverlayCardsRef.current = hasCards;
+  }, [overlayCards]);
 
   const showCornerNotice = useCallback((text: string) => {
     const id = Date.now() + Math.random();
@@ -427,6 +446,7 @@ export function TableStage({
     if (lastAnim.animType === 'chalk_buff') {
       const cue = worldRef.current.getCueBall();
       if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#38BDF8', 18);
+      soundManager.playSfx('cue.chalk.swipe', 0.85);
       showCornerNotice(lastAnim.popupText ?? '巧粉增益');
       const doneId = lastAnim.id;
       window.setTimeout(() => onAnimComplete(doneId), 450);
@@ -479,7 +499,7 @@ export function TableStage({
       setOverlayBanner({ text: '对手开球', accent: '#E2B857' });
       aimAngleRef.current = Math.atan2(impactWorld.y - cueStart.y, impactWorld.x - cueStart.x);
       scene3dRef.current?.triggerStrikeImpulse();
-      soundManager.playSfx('cue.strike.medium', 0.85);
+      soundManager.playStrike(0.88);
       autoBreakSimRef.current = {
         animCmd: lastAnim,
         plan,
@@ -714,7 +734,7 @@ export function TableStage({
 
       setShotLocked(true);
       scene3dRef.current?.triggerStrikeImpulse();
-      soundManager.playSfx('cue.strike.medium', 0.85);
+      soundManager.playStrike(0.92);
       scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
 
       autoBreakSimRef.current = {
@@ -746,7 +766,7 @@ export function TableStage({
 
     setShotLocked(true);
     scene3dRef.current?.triggerStrikeImpulse();
-    soundManager.playSfx('cue.strike.medium', usedPower / 100);
+    soundManager.playStrike(usedPower / 100);
     if (usedPower >= 70) shakeRef.current = 1.0;
     scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 8);
 
@@ -888,7 +908,7 @@ export function TableStage({
         } else {
           if (!sim.impactFired) {
             sim.impactFired = true;
-            soundManager.playSfx('ball.hit.medium', 0.95);
+            soundManager.playBallHit(0.95);
             scene3dRef.current?.spawnSparks(sim.impactWorld.x, sim.impactWorld.y, '#E2B857', 16);
             shakeRef.current = 0.95;
           }
@@ -914,7 +934,7 @@ export function TableStage({
               const nextWp = track.points[segIdx + 1];
               if (nextWp.railHit && !track.firedRailIndices.has(segIdx + 1)) {
                 track.firedRailIndices.add(segIdx + 1);
-                soundManager.playSfx('rail.hit.medium', 0.65);
+                soundManager.playRailHit(0.6);
                 scene3dRef.current?.spawnSparks(nextWp.x, nextWp.y, '#38BDF8', 6);
               }
               segIdx += 1;
@@ -986,6 +1006,7 @@ export function TableStage({
           if (run.phaseElapsedMs >= OPP_ENTER_MS) {
             run.phase = 'feather';
             run.phaseElapsedMs = 0;
+            soundManager.playSfx('cue.backswing', 0.45);
           }
         } else if (run.phase === 'feather') {
           if (run.phaseElapsedMs >= OPP_FEATHER_MS) {
@@ -1008,7 +1029,7 @@ export function TableStage({
                     : b.color !== 'red' && b.color !== 'cue';
               }
               scene3dRef.current?.triggerStrikeImpulse();
-              soundManager.playSfx('cue.strike.medium', shot.powerPercent / 100);
+              soundManager.playStrike(shot.powerPercent / 100);
               if (cue) scene3dRef.current?.spawnSparks(cue.x, cue.y, '#F8FAFC', 6);
               // 真正调用刚体弹性物理引擎出杆（严格动量定理 + 能量守恒 + 台呢摩擦单调减速！）
               world.strike(shot.strikeAngle, shot.powerPercent, 0, shot.tipY);
@@ -1058,16 +1079,16 @@ export function TableStage({
       if (world.isSimulating) {
         const finished = world.step(dtMs, {
           onBallHit: (x, y, spd) => {
-            soundManager.playSfx('ball.hit.medium', Math.min(1, spd / 14));
+            soundManager.playBallHit(Math.min(1, spd / 16));
             scene3dRef.current?.spawnSparks(x, y, '#E2B857', Math.min(12, Math.ceil(spd * 0.8)));
             if (spd > 12) shakeRef.current = Math.max(shakeRef.current, 0.8);
           },
           onRailHit: (x, y, spd) => {
-            soundManager.playSfx('rail.hit.medium', Math.min(1, spd / 14));
+            soundManager.playRailHit(Math.min(1, spd / 16));
             scene3dRef.current?.spawnSparks(x, y, '#38BDF8', 5);
           },
-          onPocket: (x, y, color) => {
-            soundManager.playSfx('pocket.corner.medium', 0.85);
+          onPocket: (x, y, color, isCorner, entrySpeed) => {
+            soundManager.playPocket(isCorner, Math.min(1, entrySpeed / 14));
             scene3dRef.current?.spawnSparks(x, y, color === 'cue' ? '#E11D48' : '#E2B857', 16);
           },
         });
@@ -1079,6 +1100,7 @@ export function TableStage({
 
           if (outcome.targetPotted && !outcome.foul) {
             const pottedColor = outcome.pottedBalls[0] ?? (run.ballOn === 'red' ? 'red' : 'blue');
+            soundManager.playScore(pottedColor);
             run.breakTotal += outcome.pointsScored;
             onOpponentScoreTick?.(outcome.pointsScored, pottedColor, run.breakTotal);
             showCornerNotice(
@@ -1167,7 +1189,7 @@ export function TableStage({
           } else if (req.mode === 'selby_escape') {
             const escaped = !outcome.foul && outcome.firstHitBall === 'red';
             if (escaped) {
-              soundManager.playSfx('escape.success', 0.85);
+              soundManager.playSfx('snooker.escape', 0.9);
               showCornerNotice(
                 outcome.pointsScored > 0
                   ? `解球并进红球，扣除对手 ${outcome.pointsScored} 血量`
@@ -1175,7 +1197,7 @@ export function TableStage({
               );
             } else {
               const penalty = Math.max(4, outcome.foulPoints);
-              soundManager.playSfx('foul.miss', 0.8);
+              soundManager.playFoul(outcome.foulReason ?? '未解到红球', penalty);
               showCornerNotice(
                 `犯规（${outcome.foulReason ?? '未解到红球'}），扣除自身 ${penalty} 血量，球权转换`,
               );
@@ -1202,7 +1224,11 @@ export function TableStage({
           } else {
             const potted = outcome.targetPotted && !outcome.foul;
             if (potted) {
-              soundManager.playSfx('result.win.match', 0.9);
+              const pottedColor = outcome.pottedBalls[0] ?? 'red';
+              soundManager.playScore(pottedColor);
+              if (req.mode === 'finisher_shot') {
+                soundManager.playSfx('result.win.match', 0.9);
+              }
               showCornerNotice(
                 `得分 +${outcome.pointsScored}，扣除对手 ${outcome.pointsScored} 血量`,
               );
@@ -1222,7 +1248,11 @@ export function TableStage({
                 summaryText: `合法进袋，得分 +${outcome.pointsScored}，扣对手 ${outcome.pointsScored} 血`,
               });
             } else {
-              soundManager.playSfx(outcome.foul ? 'foul.miss' : 'player.miss.soft', 0.85);
+              if (outcome.foul) {
+                soundManager.playFoul(outcome.foulReason, outcome.foulPoints);
+              } else {
+                soundManager.playSfx('player.miss.soft', 0.8);
+              }
               const stopNorm =
                 req.fixedCueStopPos ??
                 (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.fixedCueStopPos : undefined);
@@ -1309,6 +1339,7 @@ export function TableStage({
           }
           if (t >= 0.85 && !anim.pocketFired) {
             anim.pocketFired = true;
+            soundManager.playSfx('snooker.full', 0.88);
             showCornerNotice('斯诺克封锁完成，轮到你解球');
           }
         }
@@ -1620,7 +1651,10 @@ export function TableStage({
                   key={card.instanceId}
                   type="button"
                   disabled={!card.playable}
-                  onClick={() => onPickOverlayCard?.(card)}
+                  onClick={() => {
+                    soundManager.playSfx('ui.confirm', 0.8);
+                    onPickOverlayCard?.(card);
+                  }}
                   className={`group flex flex-col justify-between rounded-xl border p-3.5 text-left transition duration-200 ${
                     card.playable
                       ? card.highlightGold

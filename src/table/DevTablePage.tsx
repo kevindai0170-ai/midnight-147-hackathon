@@ -82,6 +82,7 @@ export function DevTablePage() {
   const [selbyAutoChain, setSelbyAutoChain] = useState(true);
   const [showCardsOverlay, setShowCardsOverlay] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [bgmOn, setBgmOn] = useState(true);
   const [resetNonce, setResetNonce] = useState(0);
   const [playerHp, setPlayerHp] = useState(100);
   const [enemyHp, setEnemyHp] = useState(100);
@@ -393,13 +394,26 @@ export function DevTablePage() {
             <button
               type="button"
               onClick={() => {
+                const next = !bgmOn;
+                setBgmOn(next);
+                soundManager.unlockAndStartAmbience();
+                soundManager.setBgmEnabled(next);
+              }}
+              className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-300 hover:bg-slate-800"
+            >
+              {bgmOn ? '配乐开启' : '配乐静音'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 const next = !muted;
                 setMuted(next);
                 soundManager.setMuted(next);
               }}
               className="rounded border border-slate-700 bg-slate-900 px-3 py-1.5 text-slate-300 hover:bg-slate-800"
             >
-              {muted ? '已静音' : '音效开启'}
+              {muted ? '全部静音' : '音效开启'}
             </button>
           </div>
         </header>
