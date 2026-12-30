@@ -272,6 +272,14 @@ export class SnookerTable3D {
     this.strikeAnimMs = 150;
   }
 
+  /** 将 3D 相机先贴近台面再平滑拉回全景（用于塞尔比防守特写切回球桌时的拉远镜头） */
+  triggerCameraPullBack(focusPx?: { x: number; y: number }): void {
+    const fx = focusPx ? THREE.MathUtils.clamp(pxTo3DX(focusPx.x) * 0.45, -1.8, 1.8) : -0.9;
+    const fz = focusPx ? THREE.MathUtils.clamp(pxTo3DZ(focusPx.y) * 0.45, -0.9, 0.9) : 0.1;
+    this.camPos.set(fx, 2.35, fz + 2.05);
+    this.camLookAt.set(fx * 0.8, 0, fz);
+  }
+
   /** 在 3D 台面发射碰撞火花粒子 */
   spawnSparks(px: number, py: number, hexColor: string, count = 10): void {
     const wx = pxTo3DX(px);

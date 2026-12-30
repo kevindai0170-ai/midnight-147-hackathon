@@ -50,28 +50,30 @@ interface ExtendedTableStageProps extends TableStageProps {
   onRoutesChange?: (report: LiveTableRoutesReport) => void;
 }
 
-interface ActiveScriptAnim {
+interface SelbyCutinState {
   cmd: TableAnimCommand;
+  targetPresetId: 'selby_escape_1' | 'selby_escape_2';
+  quote: string;
   elapsedMs: number;
-  durationMs: number;
-  fromCue: { x: number; y: number };
-  targetBallStart: { x: number; y: number };
-  targetPocket: { x: number; y: number };
-  midBounce?: { x: number; y: number };
-  cueEnd: { x: number; y: number };
-  impactFired: boolean;
-  pocketFired: boolean;
+  totalMs: number;
+  ballsSwapped: boolean;
+  chalkPlayed: boolean;
+  strikePlayed: boolean;
+  revealTriggered: boolean;
 }
 
-interface CueGlideAnim {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  elapsedMs: number;
-  durationMs: number;
-  pendingResult: PhysicsShotResult;
+interface SelbyCutinRenderView {
+  quote: string;
+  visibleChars: number;
+  opacity: number;
+  zoom: number;
+  canSkip: boolean;
 }
+
+const SELBY_DEFENSE_QUOTES: Record<'selby_escape_1' | 'selby_escape_2', string> = {
+  selby_escape_1: '只要白球还留在台上，这局就还没结束。——看看这一杆，你打算怎么解。',
+  selby_escape_2: '急着进攻的人，最容易在凌晨犯错。——这次，把白球藏得再深一点。',
+};
 
 interface CompiledBallTrack {
   ballId: string;
@@ -153,6 +155,7 @@ export function TableStage({
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [cornerNotice, setCornerNotice] = useState<{ id: number; text: string } | null>(null);
   const [overlayBanner, setOverlayBanner] = useState<{ text: string; accent: string } | null>(null);
+  const [selbyCutinView, setSelbyCutinView] = useState<SelbyCutinRenderView | null>(null);
 
   const aimAngleRef = useRef(0);
   const cameraModeRef = useRef<CameraMode3D>('broadcast_3d');
@@ -161,10 +164,9 @@ export function TableStage({
   const orbitDraggingRef = useRef(false);
   const lastPointerXRef = useRef(0);
   const shakeRef = useRef(0);
-  const activeScriptRef = useRef<ActiveScriptAnim | null>(null);
+  const selbyCutinRef = useRef<SelbyCutinState | null>(null);
   const cardCuePrepRef = useRef<CardCuePrepState | null>(null);
   const pendingCardAnimRef = useRef<{ cmd: TableAnimCommand; strikeElapsedMs: number; cueAnchor: { x: number; y: number }; strikeAngle: number } | null>(null);
-  const cueGlideRef = useRef<CueGlideAnim | null>(null);
   const autoBreakSimRef = useRef<AutoBreakSimState | null>(null);
   const handledAnimIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<PhysicsShotRequest | null>(null);
@@ -287,10 +289,10 @@ export function TableStage({
     }
 
     activeRequestRef.current = pendingShot;
-    activeScriptRef.current = null;
+    selbyCutinRef.current = null;
+    setSelbyCutinView(null);
     cardCuePrepRef.current = null;
     pendingCardAnimRef.current = null;
-    cueGlideRef.current = null;
     autoBreakSimRef.current = null;
     setOverlayBanner(null);
     setCornerNotice(null);
@@ -350,7 +352,7 @@ export function TableStage({
   useEffect(() => {
     if (
       pendingShot ||
-      activeScriptRef.current ||
+      selbyCutinRef.current ||
       cardCuePrepRef.current ||
       pendingCardAnimRef.current ||
       worldRef.current.balls.length > 0
@@ -378,43 +380,40 @@ export function TableStage({
     refreshRoutes();
   }, [pendingShot, redsLeft, refreshRoutes]);
 
-  // 接收卡牌演出与塞尔比防守动画指令（所有碰撞击球一律使用真实刚体物理引擎！）
+  // 接收卡牌演出与塞尔比防守特写切镜指令（所有碰撞击球一律使用真实刚体物理引擎！）
   useEffect(() => {
     if (!lastAnim || handledAnimIdRef.current === lastAnim.id) return;
     handledAnimIdRef.current = lastAnim.id;
 
-    const durationMs =
-      lastAnim.durationMs ?? (lastAnim.animType === 'selby_snooker_defense' ? 1300 : 680);
-
     if (lastAnim.animType === 'selby_snooker_defense') {
-      const targetPreset = FIXED_SHOT_PRESETS[lastAnim.targetEscapePresetId ?? 'selby_escape_1'];
-      const balls = createBallsFromPreset(targetPreset);
-      // 从白球当前真实停位出发，保持台面 6 彩球 + 同颗红球 100% 一致，不凭空增减任何球！
-      const currCue = worldRef.current.getCueBall();
-      const startCue =
-        currCue && !currCue.potted
-          ? { x: currCue.x, y: currCue.y }
-          : normToWorld(0.42, 0.34);
-      const destCue = normToWorld(targetPreset.cueBallNorm.x, targetPreset.cueBallNorm.y);
-      const animBalls = balls.map((b) =>
-        b.color === 'cue' ? { ...b, x: startCue.x, y: startCue.y } : b,
-      );
-      worldRef.current.loadBalls(animBalls, 1.0);
-      setCameraMode('broadcast_3d');
-      setOverlayBanner({ text: '马克·塞尔比 · 正在做一杆斯诺克防守...', accent: '#E11D48' });
+      // 严禁直接让白球在台面滑动！切至塞尔比特写与台词，在黑幕特写期间静默摆好防守球型，再平滑拉回 3D 镜头
+      const targetPresetId: 'selby_escape_1' | 'selby_escape_2' =
+        lastAnim.targetEscapePresetId === 'selby_escape_2' ? 'selby_escape_2' : 'selby_escape_1';
+      const quote = SELBY_DEFENSE_QUOTES[targetPresetId];
+      const totalMs = Math.max(3400, lastAnim.durationMs ?? 3400);
 
-      activeScriptRef.current = {
+      setCameraMode('broadcast_3d');
+      setOverlayBanner(null);
+      setCornerNotice(null);
+
+      selbyCutinRef.current = {
         cmd: lastAnim,
+        targetPresetId,
+        quote,
         elapsedMs: 0,
-        durationMs,
-        fromCue: startCue,
-        targetBallStart: destCue,
-        targetPocket: destCue,
-        cueEnd: destCue,
-        impactFired: false,
-        pocketFired: false,
+        totalMs,
+        ballsSwapped: false,
+        chalkPlayed: false,
+        strikePlayed: false,
+        revealTriggered: false,
       };
-      soundManager.playSfx('cue.strike.medium', 0.65);
+      setSelbyCutinView({
+        quote,
+        visibleChars: 0,
+        opacity: 0,
+        zoom: 1.03,
+        canSkip: false,
+      });
       return;
     }
 
@@ -660,7 +659,7 @@ export function TableStage({
       !req ||
       shotLocked ||
       worldRef.current.isSimulating ||
-      cueGlideRef.current ||
+      selbyCutinRef.current ||
       autoBreakSimRef.current
     ) {
       return;
@@ -757,9 +756,24 @@ export function TableStage({
     worldRef.current.strike(aimAngleRef.current, usedPower, 0, 0);
   }, [powerPercent, shotLocked]);
 
+  // 允许玩家在塞尔比特写念完台词后点击或按空格提前拉回镜头
+  const skipSelbyCutin = useCallback(() => {
+    const c = selbyCutinRef.current;
+    if (!c || c.elapsedMs < 950) return;
+    const pullStartMs = c.totalMs - 720;
+    if (c.elapsedMs < pullStartMs) {
+      c.elapsedMs = pullStartMs;
+    }
+  }, []);
+
   // 键盘快捷键（空格出杆、V 切换 3D 机位、←/→ 微调准星、↑/↓ 调力度）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (selbyCutinRef.current && (e.code === 'Space' || e.code === 'Enter')) {
+        e.preventDefault();
+        skipSelbyCutin();
+        return;
+      }
       if (e.code === 'KeyV') {
         setCameraMode((m) =>
           m === 'cue_3d' ? 'broadcast_3d' : m === 'broadcast_3d' ? 'top_3d' : 'cue_3d',
@@ -786,7 +800,7 @@ export function TableStage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fireShot, isPhysicsInteractive, lockPowerAndSpin, shotLocked]);
+  }, [fireShot, isPhysicsInteractive, lockPowerAndSpin, shotLocked, skipSelbyCutin]);
 
   // 主 60fps 物理 + 3D 渲染循环
   useEffect(() => {
@@ -1080,10 +1094,6 @@ export function TableStage({
               } else {
                 soundManager.playSfx('player.miss.soft', 0.8);
               }
-              const stopNorm =
-                req.fixedCueStopPos ??
-                (req.presetId ? FIXED_SHOT_PRESETS[req.presetId]?.fixedCueStopPos : undefined);
-
               const noticeText = outcome.foul
                 ? `犯规（${outcome.foulReason}），扣除自身 ${outcome.foulPoints} 血量，球权转换`
                 : '正常击球，球权转换';
@@ -1101,80 +1111,82 @@ export function TableStage({
                 playerHpDelta,
                 enemyHpDelta: 0,
                 firstHitBall: outcome.firstHitBall,
-                cueBallFinalPos: stopNorm ?? finalNorm,
+                cueBallFinalPos: finalNorm,
                 summaryText: noticeText,
               };
 
-              if (stopNorm && req.mode === 'finisher_shot') {
-                const stopWorld = normToWorld(stopNorm.x, stopNorm.y);
-                const cue = world.getCueBall();
-                if (cue) {
-                  cue.potted = false;
-                  cueGlideRef.current = {
-                    fromX: cue.x,
-                    fromY: cue.y,
-                    toX: stopWorld.x,
-                    toY: stopWorld.y,
-                    elapsedMs: 0,
-                    durationMs: 420,
-                    pendingResult: missResult,
-                  };
-                  showCornerNotice(noticeText);
-                } else {
-                  showCornerNotice(noticeText);
-                  onShotComplete(missResult);
-                }
-              } else {
-                showCornerNotice(noticeText);
-                onShotComplete(missResult);
-              }
+              // 严禁任何“白球自行平滑滑动归位”，保留自然停球后直接交由后续特写过场处理
+              showCornerNotice(noticeText);
+              onShotComplete(missResult);
             }
           }
         }
       }
 
-      // B. 塞尔比未进白球平滑归位
-      if (cueGlideRef.current) {
-        const g = cueGlideRef.current;
-        g.elapsedMs += dtMs;
-        const t = Math.min(1, g.elapsedMs / g.durationMs);
-        const ease = 1 - Math.pow(1 - t, 3);
-        const cue = world.getCueBall();
-        if (cue) {
-          cue.x = g.fromX + (g.toX - g.fromX) * ease;
-          cue.y = g.fromY + (g.toY - g.fromY) * ease;
-        }
-        if (t >= 1) {
-          const res = g.pendingResult;
-          cueGlideRef.current = null;
-          onShotComplete(res);
-        }
-      }
+      // B. 塞尔比防守特写过场：切入特写 → 念台词 & 幕后静默摆好防守球型 → 拉回 3D 镜头揭示斯诺克已就位
+      if (selbyCutinRef.current) {
+        const c = selbyCutinRef.current;
+        c.elapsedMs += dtMs;
 
-      // C. 塞尔比防守过场演出推进（其余卡牌碰撞均已走真实物理引擎）
-      if (activeScriptRef.current) {
-        const anim = activeScriptRef.current;
-        anim.elapsedMs += dtMs;
-        const t = Math.min(1, anim.elapsedMs / anim.durationMs);
-        const cue = world.getCueBall();
+        const fadeInMs = 360;
+        const fadeOutStartMs = c.totalMs - 720;
 
-        if (anim.cmd.animType === 'selby_snooker_defense') {
-          const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-          if (cue) {
-            cue.x = anim.fromCue.x + (anim.cueEnd.x - anim.fromCue.x) * ease;
-            cue.y = anim.fromCue.y + (anim.cueEnd.y - anim.fromCue.y) * ease;
-          }
-          if (t >= 0.85 && !anim.pocketFired) {
-            anim.pocketFired = true;
-            soundManager.playSfx('snooker.full', 0.88);
-            showCornerNotice('斯诺克封锁完成，轮到你解球');
-          }
+        if (!c.chalkPlayed && c.elapsedMs >= 220) {
+          c.chalkPlayed = true;
+          soundManager.playSfx('cue.chalk.swipe', 0.52);
         }
 
-        if (t >= 1) {
-          const doneId = anim.cmd.id;
-          activeScriptRef.current = null;
-          setOverlayBanner(null);
+        // 画面完全切入特写后，在幕后静默切换为防守已就位的真实球型（全程绝不让球滑动！）
+        if (!c.ballsSwapped && c.elapsedMs >= fadeInMs + 40) {
+          c.ballsSwapped = true;
+          const targetPreset = FIXED_SHOT_PRESETS[c.targetPresetId];
+          world.loadBalls(createBallsFromPreset(targetPreset), 1.0);
+          refreshRoutes();
+        }
+
+        // 幕后轻柔出杆与微触音效，营造“塞尔比已在暗处稳稳做好斯诺克”的临场感
+        if (!c.strikePlayed && c.elapsedMs >= 1620) {
+          c.strikePlayed = true;
+          soundManager.playSfx('cue.strike.soft', 0.48);
+          window.setTimeout(() => {
+            soundManager.playSfx('ball.hit.kiss', 0.36);
+          }, 180);
+        }
+
+        // 开始淡出特写并把 3D 镜头从白球近景平滑拉回全场，揭示防守已经做好
+        if (!c.revealTriggered && c.elapsedMs >= fadeOutStartMs) {
+          c.revealTriggered = true;
+          const cueAfter = world.getCueBall();
+          scene3dRef.current?.triggerCameraPullBack(
+            cueAfter ? { x: cueAfter.x, y: cueAfter.y } : undefined,
+          );
+          soundManager.playSfx('snooker.full', 0.85);
+          showCornerNotice('斯诺克防守已就位，轮到你解球');
+        }
+
+        let opacity = 1;
+        if (c.elapsedMs < fadeInMs) {
+          opacity = c.elapsedMs / fadeInMs;
+        } else if (c.elapsedMs >= fadeOutStartMs) {
+          opacity = Math.max(0, 1 - (c.elapsedMs - fadeOutStartMs) / (c.totalMs - fadeOutStartMs));
+        }
+
+        const typeElapsed = Math.max(0, c.elapsedMs - 340);
+        const visibleChars = Math.min(c.quote.length, Math.floor(typeElapsed / 42));
+        const zoom = 1.03 + Math.min(1, c.elapsedMs / Math.max(1, fadeOutStartMs)) * 0.08;
+
+        setSelbyCutinView({
+          quote: c.quote,
+          visibleChars,
+          opacity,
+          zoom,
+          canSkip: c.elapsedMs >= 950 && c.elapsedMs < fadeOutStartMs,
+        });
+
+        if (c.elapsedMs >= c.totalMs) {
+          const doneId = c.cmd.id;
+          selbyCutinRef.current = null;
+          setSelbyCutinView(null);
           refreshRoutes();
           onAnimComplete(doneId);
         }
@@ -1188,11 +1200,10 @@ export function TableStage({
         isPhysicsInteractive &&
           !shotLocked &&
           !world.isSimulating &&
-          !cueGlideRef.current &&
+          !selbyCutinRef.current &&
           !autoBreakSimRef.current &&
           !cardCuePrepRef.current &&
-          !pendingCardAnimRef.current &&
-          !activeScriptRef.current,
+          !pendingCardAnimRef.current,
       );
 
       // 计算卡牌出牌演示时的 3D 细杆架杆与收杆状态（蓄力 280ms → 送杆击球 → 顺势收杆）
@@ -1225,8 +1236,6 @@ export function TableStage({
         }
       }
 
-      const stopMarkerNorm = req?.fixedCueStopPos ?? preset?.fixedCueStopPos;
-      const fixedStopMarker = stopMarkerNorm ? normToWorld(stopMarkerNorm.x, stopMarkerNorm.y) : null;
       const aimGuide =
         showAimGuideRef.current && playerShowCue
           ? computeAimGuide(world.balls, renderAimAngle, 960, req?.mode === 'selby_escape')
@@ -1247,11 +1256,11 @@ export function TableStage({
             Boolean(autoBreakSimRef.current) ||
             Boolean(cardCuePrepRef.current) ||
             Boolean(pendingCardAnimRef.current) ||
-            Boolean(activeScriptRef.current),
+            Boolean(selbyCutinRef.current),
           isBreakMode,
           activeDZone: dZone,
           showDZoneDebug,
-          fixedStopMarker,
+          fixedStopMarker: null,
           showSnookerSightLine: false,
           shakeIntensity: shakeRef.current,
           timeSec: now / 1000,
@@ -1555,6 +1564,60 @@ export function TableStage({
                   </div>
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 塞尔比防守专属特写切镜（无框细体台词，结束后拉回镜头呈现已做好的斯诺克防守） */}
+        {selbyCutinView && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              skipSelbyCutin();
+            }}
+            style={{ opacity: selbyCutinView.opacity }}
+            className="absolute inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-[#050A12]"
+          >
+            {/* 深夜顶灯冷暖光晕与电影宽银幕上下暗边 */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(circle at 32% 48%, rgba(16, 86, 62, 0.34), rgba(5, 10, 18, 0.94) 64%), radial-gradient(circle at 70% 22%, rgba(226, 184, 87, 0.14), transparent 55%)',
+              }}
+            />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-[10%] bg-black/85" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[10%] bg-black/85" />
+
+            {/* 左侧塞尔比像素特写 + 右侧无框细体台词 */}
+            <div className="relative z-10 flex w-full max-w-3xl items-center justify-center gap-8 px-10">
+              <div className="relative flex shrink-0 items-end justify-center">
+                <img
+                  src="/assets/sprites/selby_standing.png"
+                  alt="马克·塞尔比"
+                  draggable={false}
+                  style={{
+                    imageRendering: 'pixelated',
+                    transform: `scale(${selbyCutinView.zoom.toFixed(3)})`,
+                  }}
+                  className="h-56 w-auto select-none drop-shadow-[0_14px_28px_rgba(0,0,0,0.92)] sm:h-64"
+                />
+              </div>
+
+              <div className="flex max-w-md flex-col gap-3">
+                <p className="text-xs font-light tracking-[0.28em] text-[#E2B857]/90">
+                  MARK SELBY · 守夜
+                </p>
+                <p className="min-h-[4.5rem] text-lg font-light leading-relaxed tracking-wider text-slate-100 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] sm:text-xl">
+                  「{selbyCutinView.quote.slice(0, selbyCutinView.visibleChars)}」
+                </p>
+                {selbyCutinView.canSkip && (
+                  <p className="text-[11px] font-light tracking-widest text-slate-400/75">
+                    点击画面或按空格切回球桌
+                  </p>
+                )}
+              </div>
             </div>
           </div>
         )}

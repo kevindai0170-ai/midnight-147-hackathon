@@ -324,7 +324,7 @@ export function DevTablePage() {
           id: `selby_def_${Date.now()}`,
           animType: 'selby_snooker_defense',
           targetEscapePresetId: escapePreset,
-          durationMs: 1300,
+          durationMs: 3400,
         });
       }
     },
