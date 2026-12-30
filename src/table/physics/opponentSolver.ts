@@ -159,13 +159,16 @@ export function solveRealOpponentShot(
     let bestShot: SolvedOpponentShot | null = null;
     let bestScore = -Infinity;
 
-    const topLines = candidates.slice(0, 7);
+    const topLines = candidates.slice(0, 10);
     for (const line of topLines) {
       const powerCombos: Array<{ power: number; tipY: number }> = [
-        { power: 46, tipY: 0 },
-        { power: 60, tipY: -1 },
-        { power: 60, tipY: 1 },
-        { power: 74, tipY: 0 },
+        { power: 38, tipY: 0 },
+        { power: 50, tipY: 0 },
+        { power: 58, tipY: -1 },
+        { power: 58, tipY: 1 },
+        { power: 72, tipY: -1 },
+        { power: 72, tipY: 1 },
+        { power: 84, tipY: 0 },
       ];
 
       for (const cfg of powerCombos) {
