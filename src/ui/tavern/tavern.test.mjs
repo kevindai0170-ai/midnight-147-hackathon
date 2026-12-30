@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import { entrance, nearby, residents, route, walkable } from './world.ts';
 import { buy, stock } from '../../core/tavernShop.ts';
 
+test('大厅人物使用独立的英文名和中文对白', () => {
+  assert.equal(new Set(residents.map(n => n.name)).size, residents.length);
+  for (const npc of residents) {
+    assert.match(npc.name, /^[A-Za-z]+(?: [A-Za-z]+)*$/);
+    assert.match(npc.line, /\p{Script=Han}/u);
+  }
+  assert.ok(residents.some(npc => npc.line.includes('北谢菲尔德')));
+});
+
 test('入口和球桌边不会误触对话，家具不能穿过', () => {
   assert.equal(nearby(entrance), undefined);
   assert.equal(nearby({ x: 1490, y: 350 }), undefined);

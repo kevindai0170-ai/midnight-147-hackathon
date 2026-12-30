@@ -2,8 +2,7 @@ import { height, nearby, residents, route, walkable, width, type Point, type Res
 import { person, type Player } from './sprites';
 
 const directions: Record<string, [number, number]> = {
-  KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+  KeyW: [0, -1], KeyA: [-1, 0], KeyD: [1, 0], KeyS: [0, 1],
 };
 
 function ambience(ctx: CanvasRenderingContext2D, t: number) {

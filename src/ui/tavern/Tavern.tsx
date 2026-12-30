@@ -51,25 +51,25 @@ export function Tavern() {
       ) : (
         <div className="night-frame">
           <div className="night-room">
-            <canvas ref={canvas} width={width} height={height} aria-label="酒馆大厅，方向键或 WASD 移动，靠近后按 E 对话，也可直接点选人物" />
+            <canvas ref={canvas} width={width} height={height} aria-label="北谢菲尔德酒馆大厅，W A D S 分别向上、左、右、下移动，靠近后按 E 对话，也可直接点选人物" />
             {hall && near && <button className="night-prompt" onClick={() => setScreen(near)}
-              aria-label={'与' + near.name + '对话'}
+              aria-label={'与 ' + near.name + ' 对话'}
               style={{ left: (near.x / width * 100) + '%', top: ((near.y - (near.destination ? 119 : 151)) / height * 100) + '%' }}>
               E
             </button>}
           </div>
           <section className="night-bar" aria-label="大厅状态">
-            <h1>午夜 <b>147</b> <small>雨夜球厅</small></h1>
+            <h1>午夜 <b>147</b> <small>北谢菲尔德</small></h1>
             <div className="night-help" aria-live="polite">
-              <span><kbd>WASD</kbd> 移动</span>
-              <span><kbd>E</kbd> {near ? '与' + near.name + '对话' : '靠近交谈'}</span>
+              <span><kbd>W</kbd> <kbd>A</kbd> <kbd>D</kbd> <kbd>S</kbd> 移动</span>
+              <span><kbd>E</kbd> {near ? '与 ' + near.name + ' 对话' : '靠近交谈'}</span>
               <span className="night-touch">点地面移动 · 点人物交谈</span>
             </div>
             <div className="night-wallet"><time>23:00</time> <span aria-label="金币">◆ {String(wallet.coins).padStart(3, '0')}</span></div>
           </section>
           {speaker && <div className={'night-shade speech ' + (speaker.y > 625 ? 'above' : '')}>
             <section role="dialog" aria-modal="true" aria-label={speaker.name} className="night-panel">
-              <h2>{speaker.name}</h2>
+              <h2><span lang="en">{speaker.name}</span> <small>· {speaker.role}</small></h2>
               <p>{speaker.line}</p>
               <footer>
                 {speaker.destination && <button onClick={leave}>先逛逛 <kbd>Esc</kbd></button>}
