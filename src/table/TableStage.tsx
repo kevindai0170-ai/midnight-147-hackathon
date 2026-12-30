@@ -103,6 +103,7 @@ export function TableStage({
   const [shotLocked, setShotLocked] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [toast, setToast] = useState<ToastPopup | null>(null);
+  const [cornerNotice, setCornerNotice] = useState<{ id: number; text: string } | null>(null);
   const [overlayBanner, setOverlayBanner] = useState<{ text: string; accent: string } | null>(null);
 
   const aimAngleRef = useRef(0);
@@ -136,6 +137,14 @@ export function TableStage({
     window.setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
     }, 2200);
+  }, []);
+
+  const showCornerNotice = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setCornerNotice({ id, text });
+    window.setTimeout(() => {
+      setCornerNotice((curr) => (curr?.id === id ? null : curr));
+    }, 2600);
   }, []);
 
   const isPhysicsInteractive = Boolean(
@@ -180,6 +189,7 @@ export function TableStage({
     activeScriptRef.current = null;
     cueGlideRef.current = null;
     setOverlayBanner(null);
+    setCornerNotice(null);
     setShotLocked(false);
 
     if (pendingShot.mode === 'break_free') {
@@ -523,11 +533,7 @@ export function TableStage({
                 foul: outcome.foul,
                 firstHitBall: outcome.firstHitBall,
                 cueBallFinalPos: stopNorm ?? finalNorm,
-                summaryText: stopNorm
-                  ? '未能打进！白球按设定停在固定位置，塞尔比准备做斯诺克防守！'
-                  : req.mode === 'second_aim_only'
-                    ? '后手首杆未进，进入常规防御开局分支。'
-                    : '斩杀球未进！对手微幅回血并切回第一形态。',
+                summaryText: '正常击球，球权转换',
               };
 
               if (stopNorm && req.mode === 'finisher_shot') {
@@ -544,16 +550,13 @@ export function TableStage({
                     durationMs: 420,
                     pendingResult: missResult,
                   };
-                  showToast('白球定格固定位', '#E2B857', '塞尔比准备反手做斯诺克！');
+                  showCornerNotice('正常击球，球权转换');
                 } else {
+                  showCornerNotice('正常击球，球权转换');
                   onShotComplete(missResult);
                 }
               } else {
-                showToast(
-                  outcome.cueBallPotted ? '白球落袋 · 未打进' : '遗憾失手 · 未打进',
-                  '#E11D48',
-                  missResult.summaryText,
-                );
+                showCornerNotice('正常击球，球权转换');
                 onShotComplete(missResult);
               }
             }
@@ -724,6 +727,7 @@ export function TableStage({
     onShotComplete,
     powerPercent,
     shotLocked,
+    showCornerNotice,
     showDZoneDebug,
     showToast,
   ]);
@@ -867,9 +871,16 @@ export function TableStage({
       >
         <div ref={mountRef} className="h-full w-full" />
 
+        {/* 左下角裁判/球权状态提示 */}
+        {cornerNotice && (
+          <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-slate-600/80 bg-[#0B131E]/90 px-3.5 py-2 text-sm font-semibold tracking-wide text-slate-100 shadow-lg backdrop-blur">
+            {cornerNotice.text}
+          </div>
+        )}
+
         {/* 3D 跟杆模式操作轻提示 */}
         {isPhysicsInteractive && !shotLocked && cameraMode === 'cue_3d' && !isBreakMode && (
-          <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-[#E2B857]/40 bg-[#0B131E]/85 px-4 py-1 text-xs text-[#E2B857] backdrop-blur">
+          <div className="pointer-events-none absolute right-3 bottom-3 rounded-full border border-[#E2B857]/40 bg-[#0B131E]/85 px-4 py-1 text-xs text-[#E2B857] backdrop-blur">
             3D 跟杆视角：按住左右拖动旋转瞄准（Shift / ← → 精调） · 按 <strong>空格</strong> 或点右下角 <strong>出杆</strong>
           </div>
         )}
