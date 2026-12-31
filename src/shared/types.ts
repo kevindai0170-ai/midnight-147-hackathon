@@ -116,7 +116,7 @@ export interface BreakShotResult {
 export type PhysicsShotMode =
   | 'break_free'         // 先手开球：D上/下区按空格自动开球
   | 'second_aim_only'    // 后手第一杆：仅瞄准，锁死力度
-  | 'finisher_shot'      // 常规/塞尔比 1~3 次递增固定球型斩杀杆
+  | 'finisher_shot'      // 一杆致胜斩杀杆（可从 10 种球型库随机抽取，也兼容旧固定预设）
   | 'selby_escape';      // 塞尔比斯诺克防守后：玩家真实物理解球
 
 export type FixedShotPresetId =
@@ -126,11 +126,35 @@ export type FixedShotPresetId =
   | 'selby_fin_1'  | 'selby_fin_2'  | 'selby_fin_3'
   | 'selby_escape_1' | 'selby_escape_2';
 
+/** 一杆致胜球型库难度分级 */
+export type FinisherDifficultyTier = 'easy' | 'medium' | 'hard' | 'master';
+
+/** 一杆致胜随机球型库 ID（10 种涵盖简单/中等/困难/大师级的经典斯诺克球型） */
+export type FinisherLayoutId =
+  | 'fin_straight_corner'
+  | 'fin_middle_cut'
+  | 'fin_thread_colors'
+  | 'fin_long_diagonal'
+  | 'fin_razor_thin_cut'
+  | 'fin_rail_hugger'
+  | 'fin_red_plant'
+  | 'fin_cushion_bank'
+  | 'fin_snooker_kick_pot'
+  | 'fin_black_decider';
+
 export interface PhysicsShotRequest {
   requestId: string;
   mode: PhysicsShotMode;
-  /** break_free 时可为空，其余模式必填 */
+  /** break_free 可为空；finisher_shot 不传 presetId 时由系统从 10 种一杆致胜球型库随机抽取 */
   presetId?: FixedShotPresetId;
+  /**
+   * 一杆致胜球型库指定项或随机模式：
+   * - 'random'（或 finisher_shot 且未传 presetId）：系统从球型库中随机抽取一种球型
+   * - 具体 FinisherLayoutId：指定加载球型库中的某套球型
+   */
+  finisherLayoutId?: FinisherLayoutId | 'random';
+  /** 可选：随机抽取时限定难度池（不传则从全库 10 种球型中随机抽取） */
+  finisherDifficultyPool?: FinisherDifficultyTier[];
   stageIndex: 1 | 2 | 3;
   /** 第几次斩杀/超分（1=简单, 2=中等, 3=较难） */
   attemptIndex?: 1 | 2 | 3;
@@ -146,6 +170,10 @@ export interface PhysicsShotResult {
   requestId: string;
   mode: PhysicsShotMode;
   presetId?: FixedShotPresetId;
+  /** 本次若由一杆致胜球型库出题，回传实际击打的球型 ID / 名称 / 难度 */
+  finisherLayoutId?: FinisherLayoutId;
+  finisherLayoutName?: string;
+  finisherDifficulty?: FinisherDifficultyTier;
   /** 先手开球模式专用结果 */
   breakResult?: BreakShotResult;
   /** 后手首杆 / 斩杀杆：是否打进合法目标球 */

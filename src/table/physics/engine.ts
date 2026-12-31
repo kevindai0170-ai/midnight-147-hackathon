@@ -530,10 +530,17 @@ export function computeAimGuide(
     const odx = hitBall.x - impactX;
     const ody = hitBall.y - impactY;
     const olen = Math.hypot(odx, ody) || 1;
-    const previewLen = Math.min(260, maxLength * 0.6);
+    const uox = odx / olen;
+    const uoy = ody / olen;
+    let previewLen = Math.min(280, maxLength * 0.6);
+    if (uox < -1e-6) previewLen = Math.min(previewLen, (minX - hitBall.x) / uox);
+    if (uox > 1e-6) previewLen = Math.min(previewLen, (maxX - hitBall.x) / uox);
+    if (uoy < -1e-6) previewLen = Math.min(previewLen, (minY - hitBall.y) / uoy);
+    if (uoy > 1e-6) previewLen = Math.min(previewLen, (maxY - hitBall.y) / uoy);
+    previewLen = Math.max(0, previewLen);
     objectPathEnd = {
-      x: hitBall.x + (odx / olen) * previewLen,
-      y: hitBall.y + (ody / olen) * previewLen,
+      x: hitBall.x + uox * previewLen,
+      y: hitBall.y + uoy * previewLen,
     };
   } else if (showOneCushion && railT < maxLength) {
     // 袋口缺口处不绘制假反弹线（真实物理中白球会直接落袋）

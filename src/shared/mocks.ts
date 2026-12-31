@@ -29,13 +29,13 @@ export const MOCK_SECOND_SHOT_REQUEST: PhysicsShotRequest = {
 };
 
 export const MOCK_FINISHER_SHOT_REQUEST: PhysicsShotRequest = {
-  requestId: 'req_fin_stage1_1',
+  requestId: 'req_fin_random_1',
   mode: 'finisher_shot',
-  presetId: 'stage1_fin_1',
+  finisherLayoutId: 'random',
   stageIndex: 1,
   attemptIndex: 1,
-  title: '斩杀收官 · 第 1 杆（简单）',
-  hintText: '对手已进入第二形态（垂头丧气）！打进这颗红球直接获胜！',
+  title: '一杆致胜 · 随机球型挑战',
+  hintText: '系统已从一杆致胜球型库（10 种球型）中随机为你抽取决胜球型，打进目标球直接获胜！',
   lockPowerAndSpin: false,
 };
 

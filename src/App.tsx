@@ -19,7 +19,7 @@ export function App() {
           午夜 147
         </h1>
         <p className="mt-2 text-sm text-slate-400">
-          成员 B 物理球桌与 12 套固定球型已就绪
+          成员 B 物理球桌 · 一杆致胜随机球型库（10 种）与 12 套固定预设已就绪
         </p>
         <div className="mt-4 flex justify-center gap-3">
           <a

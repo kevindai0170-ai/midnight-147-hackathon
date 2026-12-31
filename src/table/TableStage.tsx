@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   BallColor,
   DZoneRegion,
+  FinisherLayoutId,
   PhysicsShotRequest,
   PhysicsShotResult,
   TableAnimCommand,
@@ -37,6 +38,14 @@ import {
   resolveBreakBranch,
 } from './presets/breakBranches';
 import { FIXED_SHOT_PRESETS, createBallsFromPreset } from './presets/shotPresets';
+import {
+  FINISHER_DIFFICULTY_META,
+  FINISHER_LAYOUT_LIBRARY,
+  type FinisherLayoutPreset,
+  computeFinisherInitialAimAngle,
+  createBallsFromFinisherLayout,
+  drawRandomFinisherLayout,
+} from './presets/finisherLibrary';
 import { type CameraMode3D, SnookerTable3D } from './render3d/SnookerTable3D';
 
 interface ExtendedTableStageProps extends TableStageProps {
@@ -48,6 +57,8 @@ interface ExtendedTableStageProps extends TableStageProps {
   onBankCheckChange?: (result: BankShotCheckResult) => void;
   /** 实时回调上一杆结束后的实际台面全卡牌线路校验报告（直攻/远台/翻袋/防守） */
   onRoutesChange?: (report: LiveTableRoutesReport) => void;
+  /** 实时回调当前一杆致胜球型库实际抽中/加载的球型 */
+  onFinisherLayoutSelected?: (layout: FinisherLayoutPreset | null, isRandom: boolean) => void;
 }
 
 interface SelbyCutinState {
@@ -142,6 +153,7 @@ export function TableStage({
   resetNonce = 0,
   onBankCheckChange,
   onRoutesChange,
+  onFinisherLayoutSelected,
 }: ExtendedTableStageProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const scene3dRef = useRef<SnookerTable3D | null>(null);
@@ -156,6 +168,10 @@ export function TableStage({
   const [cornerNotice, setCornerNotice] = useState<{ id: number; text: string } | null>(null);
   const [overlayBanner, setOverlayBanner] = useState<{ text: string; accent: string } | null>(null);
   const [selbyCutinView, setSelbyCutinView] = useState<SelbyCutinRenderView | null>(null);
+  const [activeFinisherInfo, setActiveFinisherInfo] = useState<{
+    layout: FinisherLayoutPreset;
+    isRandom: boolean;
+  } | null>(null);
 
   const aimAngleRef = useRef(0);
   const cameraModeRef = useRef<CameraMode3D>('broadcast_3d');
@@ -170,6 +186,16 @@ export function TableStage({
   const autoBreakSimRef = useRef<AutoBreakSimState | null>(null);
   const handledAnimIdRef = useRef<string | null>(null);
   const activeRequestRef = useRef<PhysicsShotRequest | null>(null);
+  const activeFinisherLayoutRef = useRef<FinisherLayoutPreset | null>(null);
+  const lastDrawnFinisherIdRef = useRef<FinisherLayoutId | null>(null);
+  const resolvedFinisherCacheRef = useRef<{
+    requestId: string;
+    layout: FinisherLayoutPreset;
+    isRandom: boolean;
+  } | null>(null);
+  const revealBannerTimerRef = useRef<number | null>(null);
+  const onFinisherLayoutSelectedRef = useRef(onFinisherLayoutSelected);
+  onFinisherLayoutSelectedRef.current = onFinisherLayoutSelected;
   const strikeMetaRef = useRef<{
     dZone: DZoneRegion;
     powerPercent: number;
@@ -281,10 +307,18 @@ export function TableStage({
     };
   }, []);
 
-  // 加载物理请求对应的固定球型或 D 区开球
+  // 加载物理请求对应的固定球型、一杆致胜随机球型库或 D 区开球
   useEffect(() => {
+    if (revealBannerTimerRef.current !== null) {
+      window.clearTimeout(revealBannerTimerRef.current);
+      revealBannerTimerRef.current = null;
+    }
+
     if (!pendingShot) {
       activeRequestRef.current = null;
+      activeFinisherLayoutRef.current = null;
+      setActiveFinisherInfo(null);
+      onFinisherLayoutSelectedRef.current?.(null, false);
       return;
     }
 
@@ -299,6 +333,10 @@ export function TableStage({
     setShotLocked(false);
 
     if (pendingShot.mode === 'break_free') {
+      activeFinisherLayoutRef.current = null;
+      setActiveFinisherInfo(null);
+      onFinisherLayoutSelectedRef.current?.(null, false);
+
       const rack = createBreakRackBalls();
       worldRef.current.loadBalls(rack, 1.05);
       const cue = worldRef.current.getCueBall();
@@ -315,6 +353,88 @@ export function TableStage({
       refreshRoutes();
       return;
     }
+
+    // 一杆致胜球型库（10 种球型，未指定 presetId 或明确指定 finisherLayoutId 时走球型库随机/指定加载）
+    const shouldUseFinisherLibrary =
+      pendingShot.mode === 'finisher_shot' &&
+      (pendingShot.finisherLayoutId !== undefined || !pendingShot.presetId);
+
+    if (shouldUseFinisherLibrary) {
+      const cached = resolvedFinisherCacheRef.current;
+      let layout: FinisherLayoutPreset;
+      let isRandom: boolean;
+      const isFreshRequest = cached?.requestId !== pendingShot.requestId;
+
+      if (!isFreshRequest && cached) {
+        // 同一 requestId 下的“重摆本杆”保留刚才抽中的球型，方便玩家重试挑战
+        layout = cached.layout;
+        isRandom = cached.isRandom;
+      } else if (
+        pendingShot.finisherLayoutId &&
+        pendingShot.finisherLayoutId !== 'random'
+      ) {
+        layout = FINISHER_LAYOUT_LIBRARY[pendingShot.finisherLayoutId];
+        isRandom = false;
+        resolvedFinisherCacheRef.current = {
+          requestId: pendingShot.requestId,
+          layout,
+          isRandom,
+        };
+      } else {
+        layout = drawRandomFinisherLayout({
+          difficultyPool: pendingShot.finisherDifficultyPool,
+          excludeIds: lastDrawnFinisherIdRef.current
+            ? [lastDrawnFinisherIdRef.current]
+            : undefined,
+        });
+        isRandom = true;
+        lastDrawnFinisherIdRef.current = layout.id;
+        resolvedFinisherCacheRef.current = {
+          requestId: pendingShot.requestId,
+          layout,
+          isRandom,
+        };
+      }
+
+      const balls = createBallsFromFinisherLayout(layout);
+      worldRef.current.loadBalls(balls, layout.pocketAssist);
+      aimAngleRef.current = computeFinisherInitialAimAngle(layout, balls);
+
+      activeFinisherLayoutRef.current = layout;
+      setActiveFinisherInfo({ layout, isRandom });
+      onFinisherLayoutSelectedRef.current?.(layout, isRandom);
+
+      setCameraMode(layout.recommendedCamera);
+      setPowerPercent(layout.defaultPowerPercent);
+      setStatusBanner(layout.hintText);
+
+      const meta = FINISHER_DIFFICULTY_META[layout.difficulty];
+      if (isFreshRequest) {
+        soundManager.playCardReveal();
+      }
+      setOverlayBanner({
+        text: isRandom
+          ? `一杆致胜 · 系统随机球型：${layout.name}（${meta.label} ${meta.starText} · ${layout.categoryTag}）`
+          : `一杆致胜球型：${layout.name}（${meta.label} ${meta.starText} · ${layout.categoryTag}）`,
+        accent: meta.accentHex,
+      });
+      revealBannerTimerRef.current = window.setTimeout(() => {
+        setOverlayBanner(null);
+        revealBannerTimerRef.current = null;
+      }, 2800);
+
+      refreshRoutes();
+      return () => {
+        if (revealBannerTimerRef.current !== null) {
+          window.clearTimeout(revealBannerTimerRef.current);
+          revealBannerTimerRef.current = null;
+        }
+      };
+    }
+
+    activeFinisherLayoutRef.current = null;
+    setActiveFinisherInfo(null);
+    onFinisherLayoutSelectedRef.current?.(null, false);
 
     if (pendingShot.presetId) {
       const preset = FIXED_SHOT_PRESETS[pendingShot.presetId];
@@ -786,10 +906,10 @@ export function TableStage({
         fireShot();
       } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
         e.preventDefault();
-        aimAngleRef.current -= e.shiftKey ? 0.004 : 0.018;
+        aimAngleRef.current -= e.shiftKey ? 0.0015 : 0.01;
       } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
         e.preventDefault();
-        aimAngleRef.current += e.shiftKey ? 0.004 : 0.018;
+        aimAngleRef.current += e.shiftKey ? 0.0015 : 0.01;
       } else if (!lockPowerAndSpin && e.code === 'ArrowUp') {
         e.preventDefault();
         setPowerPercent((p) => Math.min(100, p + 5));
@@ -978,7 +1098,10 @@ export function TableStage({
           onAnimComplete(cmd.id);
         } else if (finished && activeRequestRef.current) {
           const req = activeRequestRef.current;
-          const outcome = world.buildOutcome('red');
+          const activeFinisher =
+            req.mode === 'finisher_shot' ? activeFinisherLayoutRef.current : null;
+          const targetBallOn: BallColor = activeFinisher?.ballOn ?? 'red';
+          const outcome = world.buildOutcome(targetBallOn);
           // 斯诺克规则：仍有红球在台时，落袋的彩球立即复位至官方点位
           world.respotPottedColors();
           refreshRoutes();
@@ -1065,18 +1188,22 @@ export function TableStage({
           } else {
             const potted = outcome.targetPotted && !outcome.foul;
             if (potted) {
-              const pottedColor = outcome.pottedBalls[0] ?? 'red';
+              const pottedColor = outcome.pottedBalls[0] ?? targetBallOn;
               soundManager.playScore(pottedColor);
               if (req.mode === 'finisher_shot') {
                 soundManager.playSfx('result.win.match', 0.9);
               }
-              showCornerNotice(
-                `得分 +${outcome.pointsScored}，扣除对手 ${outcome.pointsScored} 血量`,
-              );
+              const winNotice = activeFinisher
+                ? `一杆致胜！【${activeFinisher.name}】打进得分 +${outcome.pointsScored}，直接终结对局！`
+                : `得分 +${outcome.pointsScored}，扣除对手 ${outcome.pointsScored} 血量`;
+              showCornerNotice(winNotice);
               onShotComplete({
                 requestId: req.requestId,
                 mode: req.mode,
                 presetId: req.presetId,
+                finisherLayoutId: activeFinisher?.id,
+                finisherLayoutName: activeFinisher?.name,
+                finisherDifficulty: activeFinisher?.difficulty,
                 potted: true,
                 escaped: false,
                 foul: false,
@@ -1086,7 +1213,9 @@ export function TableStage({
                 enemyHpDelta,
                 firstHitBall: outcome.firstHitBall,
                 cueBallFinalPos: finalNorm,
-                summaryText: `合法进袋，得分 +${outcome.pointsScored}，扣对手 ${outcome.pointsScored} 血`,
+                summaryText: activeFinisher
+                  ? `一杆致胜成功（${activeFinisher.name}），得分 +${outcome.pointsScored}`
+                  : `合法进袋，得分 +${outcome.pointsScored}，扣对手 ${outcome.pointsScored} 血`,
               });
             } else {
               if (outcome.foul) {
@@ -1095,13 +1224,20 @@ export function TableStage({
                 soundManager.playSfx('player.miss.soft', 0.8);
               }
               const noticeText = outcome.foul
-                ? `犯规（${outcome.foulReason}），扣除自身 ${outcome.foulPoints} 血量，球权转换`
-                : '正常击球，球权转换';
+                ? activeFinisher
+                  ? `一杆致胜失手 · 犯规（${outcome.foulReason}），扣自身 ${outcome.foulPoints} 血`
+                  : `犯规（${outcome.foulReason}），扣除自身 ${outcome.foulPoints} 血量，球权转换`
+                : activeFinisher
+                  ? `一杆致胜失手（${activeFinisher.name}），球权转换`
+                  : '正常击球，球权转换';
 
               const missResult: PhysicsShotResult = {
                 requestId: req.requestId,
                 mode: req.mode,
                 presetId: req.presetId,
+                finisherLayoutId: activeFinisher?.id,
+                finisherLayoutName: activeFinisher?.name,
+                finisherDifficulty: activeFinisher?.difficulty,
                 potted: false,
                 escaped: false,
                 foul: outcome.foul,
@@ -1236,9 +1372,14 @@ export function TableStage({
         }
       }
 
+      const showCushionGuide =
+        req?.mode === 'selby_escape' ||
+        Boolean(preset?.showCushionBounce) ||
+        Boolean(activeFinisherLayoutRef.current?.showCushionBounce);
+
       const aimGuide =
         showAimGuideRef.current && playerShowCue
-          ? computeAimGuide(world.balls, renderAimAngle, 960, req?.mode === 'selby_escape')
+          ? computeAimGuide(world.balls, renderAimAngle, 960, showCushionGuide)
           : null;
 
       scene3dRef.current?.render(
@@ -1380,10 +1521,34 @@ export function TableStage({
     <div className="flex w-full flex-col gap-3 select-none">
       {/* 顶部模式栏 + 3D 机位切换 */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E2B857]/25 bg-[#0F1926]/95 px-4 py-2 text-xs">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="rounded bg-[#E2B857]/15 px-2 py-0.5 font-bold text-[#E2B857]">
-            {pendingShot ? pendingShot.title : '3D 卡牌对局舞台'}
+            {activeFinisherInfo
+              ? `${activeFinisherInfo.isRandom ? '一杆致胜 · 随机' : '一杆致胜'} #${String(activeFinisherInfo.layout.index).padStart(2, '0')} ${activeFinisherInfo.layout.name}`
+              : pendingShot
+                ? pendingShot.title
+                : '3D 卡牌对局舞台'}
           </span>
+          {activeFinisherInfo && (
+            <>
+              <span
+                className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                  FINISHER_DIFFICULTY_META[activeFinisherInfo.layout.difficulty].badgeClass
+                }`}
+              >
+                {FINISHER_DIFFICULTY_META[activeFinisherInfo.layout.difficulty].label}{' '}
+                {FINISHER_DIFFICULTY_META[activeFinisherInfo.layout.difficulty].starText}
+              </span>
+              <span className="rounded border border-slate-700 bg-slate-900/90 px-1.5 py-0.5 text-[11px] text-slate-300">
+                {activeFinisherInfo.layout.categoryTag}
+              </span>
+              {activeFinisherInfo.layout.ballOn === 'black' && (
+                <span className="rounded border border-amber-400/50 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                  目标：黑球 (7分)
+                </span>
+              )}
+            </>
+          )}
           <span className="text-slate-300">
             {pendingShot ? statusBanner : tableTagLabels.join(' · ') || '等待出牌演出'}
           </span>

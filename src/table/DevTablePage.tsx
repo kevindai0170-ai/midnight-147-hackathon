@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import type {
   CardView,
+  FinisherDifficultyTier,
+  FinisherLayoutId,
   FixedShotPresetId,
   GamePhase,
   PhysicsShotRequest,
@@ -12,6 +14,12 @@ import { soundManager } from '../audio/soundManager';
 import { TableStage } from './TableStage';
 import type { LiveTableRoutesReport } from './physics/cardShots';
 import { FIXED_SHOT_PRESETS } from './presets/shotPresets';
+import {
+  FINISHER_DIFFICULTY_META,
+  FINISHER_LAYOUT_LIBRARY,
+  FINISHER_LAYOUT_LIST,
+  type FinisherLayoutPreset,
+} from './presets/finisherLibrary';
 
 interface LogEntry {
   time: string;
@@ -102,6 +110,15 @@ export function DevTablePage() {
   const [enemyHp, setEnemyHp] = useState(100);
   const [lastHpNote, setLastHpNote] = useState<string>('');
   const [tableRoutes, setTableRoutes] = useState<LiveTableRoutesReport | null>(null);
+  const [activeFinisher, setActiveFinisher] = useState<{
+    layout: FinisherLayoutPreset;
+    isRandom: boolean;
+  } | null>(null);
+  const [finisherPoolFilter, setFinisherPoolFilter] = useState<'all' | 'hard_plus' | 'master_only'>('all');
+  const [finisherOutcomeBanner, setFinisherOutcomeBanner] = useState<{
+    won: boolean;
+    text: string;
+  } | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
 
   // 按上一杆结束后的实际台面球型，实时计算每张卡牌是否符合真实物理线路（绝不重置为固定球型）
@@ -180,8 +197,16 @@ export function DevTablePage() {
     setLogs((prev) => [{ time, tag, payload }, ...prev].slice(0, 12));
   }, []);
 
+  const handleFinisherLayoutSelected = useCallback(
+    (layout: FinisherLayoutPreset | null, isRandom: boolean) => {
+      setActiveFinisher(layout ? { layout, isRandom } : null);
+    },
+    [],
+  );
+
   const loadBreakMode = () => {
     setShowCardsOverlay(false);
+    setFinisherOutcomeBanner(null);
     setLastAnim(undefined);
     setPhase('OPENING_BREAK');
     setPendingShot({
@@ -194,9 +219,54 @@ export function DevTablePage() {
     });
   };
 
+  /** 触发一杆致胜机会：由系统从 10 种球型库中随机抽取球型让玩家亲自击打 */
+  const triggerRandomFinisher = (overrideFilter?: 'all' | 'hard_plus' | 'master_only') => {
+    const modeFilter = overrideFilter ?? finisherPoolFilter;
+    const difficultyPool: FinisherDifficultyTier[] | undefined =
+      modeFilter === 'hard_plus'
+        ? ['hard', 'master']
+        : modeFilter === 'master_only'
+          ? ['master']
+          : undefined;
+
+    setShowCardsOverlay(false);
+    setFinisherOutcomeBanner(null);
+    setLastAnim(undefined);
+    setPhase('FINISHER_SHOT');
+    setPendingShot({
+      requestId: `dev_fin_random_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      mode: 'finisher_shot',
+      finisherLayoutId: 'random',
+      finisherDifficultyPool: difficultyPool,
+      stageIndex: 1,
+      title: '一杆致胜 · 系统随机球型',
+      hintText: '系统已从一杆致胜球型库中随机生成决胜球型，打进目标球直接获胜！',
+      lockPowerAndSpin: false,
+    });
+  };
+
+  /** 从一杆致胜球型库中直接加载指定的一套球型（便于逐一试打与核对） */
+  const loadFinisherLayout = (layoutId: FinisherLayoutId) => {
+    const layout = FINISHER_LAYOUT_LIBRARY[layoutId];
+    setShowCardsOverlay(false);
+    setFinisherOutcomeBanner(null);
+    setLastAnim(undefined);
+    setPhase('FINISHER_SHOT');
+    setPendingShot({
+      requestId: `dev_fin_${layoutId}_${Date.now()}`,
+      mode: 'finisher_shot',
+      finisherLayoutId: layoutId,
+      stageIndex: 1,
+      title: `一杆致胜 · ${layout.name}`,
+      hintText: layout.hintText,
+      lockPowerAndSpin: false,
+    });
+  };
+
   /** 对手先手开球 → 开球后直接进入卡牌对战模式 */
   const startOpponentBreakFlow = () => {
     setShowCardsOverlay(false);
+    setFinisherOutcomeBanner(null);
     setPendingShot(undefined);
     setPhase('OPENING_SECOND_SHOT');
     setLastAnim({
@@ -208,6 +278,7 @@ export function DevTablePage() {
   const loadPreset = (presetId: FixedShotPresetId) => {
     const preset = FIXED_SHOT_PRESETS[presetId];
     setShowCardsOverlay(false);
+    setFinisherOutcomeBanner(null);
     setLastAnim(undefined);
     if (preset.mode === 'second_aim_only') {
       setPhase('OPENING_SECOND_SHOT');
@@ -309,6 +380,26 @@ export function DevTablePage() {
         return;
       }
 
+      // 一杆致胜球型库结算反馈
+      if (result.mode === 'finisher_shot' && result.finisherLayoutId) {
+        if (result.potted) {
+          setEnemyHp(0);
+          setLastHpNote(`一杆致胜！【${result.finisherLayoutName}】清脆落袋，直接终结对局！`);
+          setFinisherOutcomeBanner({
+            won: true,
+            text: `一杆致胜！你攻克了【${result.finisherLayoutName}】（得分 +${result.pointsScored}），直接赢得本局！`,
+          });
+        } else {
+          setFinisherOutcomeBanner({
+            won: false,
+            text: result.foul
+              ? `【${result.finisherLayoutName}】失手犯规（${result.foulReason ?? '犯规'}，扣 ${result.foulPoints} 血），可点「重摆本杆」再挑战或「再随机抽一杆」。`
+              : `【${result.finisherLayoutName}】差一点进袋！可点「重摆本杆」继续练这杆，或「再随机抽一杆」挑战新球型。`,
+          });
+        }
+        return;
+      }
+
       // 塞尔比超分斩杀杆未进 → 白球固定停位 + 塞尔比做斯诺克防守演出 → 切到物理解球
       if (
         selbyAutoChain &&
@@ -394,7 +485,18 @@ export function DevTablePage() {
 
             <button
               type="button"
-              onClick={() => setResetNonce((n) => n + 1)}
+              onClick={() => triggerRandomFinisher()}
+              className="rounded border border-[#E2B857] bg-[#E2B857]/20 px-3 py-1.5 font-bold text-[#E2B857] transition hover:bg-[#E2B857] hover:text-slate-950"
+            >
+              一杆致胜 · 随机抽球型
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setFinisherOutcomeBanner(null);
+                setResetNonce((n) => n + 1);
+              }}
               className="rounded border border-emerald-500/50 bg-emerald-950/60 px-3 py-1.5 font-semibold text-emerald-300 hover:bg-emerald-900/60"
             >
               重摆本杆
@@ -487,13 +589,135 @@ export function DevTablePage() {
               onAnimComplete={handleAnimComplete}
               onShotComplete={handleShotComplete}
               onRoutesChange={setTableRoutes}
+              onFinisherLayoutSelected={handleFinisherLayoutSelected}
               showDZoneDebug={showDZoneDebug}
               resetNonce={resetNonce}
             />
 
+            {/* 一杆致胜击球结果条（便于立刻重练或连续随机抽题） */}
+            {finisherOutcomeBanner && (
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+                  finisherOutcomeBanner.won
+                    ? 'border-[#E2B857]/60 bg-[#E2B857]/12 text-amber-100'
+                    : 'border-rose-500/40 bg-rose-950/35 text-rose-100'
+                }`}
+              >
+                <span className="font-medium">{finisherOutcomeBanner.text}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFinisherOutcomeBanner(null);
+                      setResetNonce((n) => n + 1);
+                    }}
+                    className="rounded border border-slate-600 bg-slate-900/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
+                  >
+                    重摆本杆
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerRandomFinisher()}
+                    className="rounded border border-[#E2B857] bg-[#E2B857] px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-300"
+                  >
+                    再随机抽一杆
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 场景快速切换面板 */}
             <section className="rounded-xl border border-slate-800 bg-[#0F1926] p-3.5">
-              <div className="mb-2 text-xs font-bold text-[#E2B857]">1. 开局 & 12 套固定物理球型</div>
+              {/* 0. 一杆致胜随机球型库（10 种覆盖简单/中等/困难/大师级球型） */}
+              <div className="mb-3 rounded-lg border border-[#E2B857]/30 bg-[#0A121D] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-[#E2B857]">
+                      0. 一杆致胜随机球型库（10 种球型 · 含 6 种高难/大师球型）
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      玩家获得一杆致胜机会时，系统从球型库无连重随机抽题（2 简单 / 2 中等 / 3 困难 / 3 大师），点击下方也可单独试打任意球型。
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex items-center rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                      {(
+                        [
+                          ['all', '全库10种'],
+                          ['hard_plus', '困难+大师(6)'],
+                          ['master_only', '仅大师(3)'],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setFinisherPoolFilter(key)}
+                          className={`rounded px-2 py-1 transition ${
+                            finisherPoolFilter === key
+                              ? 'bg-slate-700 font-semibold text-white'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => triggerRandomFinisher()}
+                      className="rounded-md bg-[#E2B857] px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow transition hover:bg-amber-300"
+                    >
+                      随机抽一杆致胜球型
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                  {FINISHER_LAYOUT_LIST.map((item) => {
+                    const meta = FINISHER_DIFFICULTY_META[item.difficulty];
+                    const isCurrent = activeFinisher?.layout.id === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={item.hintText}
+                        onClick={() => loadFinisherLayout(item.id)}
+                        className={`flex flex-col items-start gap-1 rounded-lg border px-2.5 py-2 text-left transition ${
+                          isCurrent
+                            ? 'border-[#E2B857] bg-[#E2B857]/18 shadow-[0_0_12px_rgba(226,184,87,0.22)]'
+                            : 'border-slate-800 bg-slate-900/75 hover:border-slate-600 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="font-mono text-[10px] text-slate-400">
+                            #{String(item.index).padStart(2, '0')}
+                          </span>
+                          <span
+                            className={`rounded border px-1 py-0.2 text-[10px] font-semibold ${meta.badgeClass}`}
+                          >
+                            {meta.label} {meta.starText}
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-white">
+                          {item.name}
+                        </div>
+                        <div className="flex w-full items-center justify-between text-[10px] text-slate-400">
+                          <span>{item.categoryTag}</span>
+                          {isCurrent && (
+                            <span className="font-semibold text-[#E2B857]">
+                              {activeFinisher.isRandom ? '随机抽中' : '当前'}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mb-2 text-xs font-bold text-[#E2B857]">1. 开局 & 传统固定球型预设（兼容联调）</div>
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
